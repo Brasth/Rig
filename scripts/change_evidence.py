@@ -82,7 +82,7 @@ def normalize_files(repo, files, *, allow_empty=False):
         if any(char in value for char in "*?") and not (path.is_file() or path.is_symlink()):
             raise EvidenceError("unresolved '*' or '?' wildcard scope is not a concrete file")
         if path.is_dir() and not path.is_symlink():
-            raise EvidenceError("file scope must name files, not directories")
+            raise EvidenceError(f"file scope must name files, not directories: {value} (list its files, e.g. git ls-files {value})")
         normalized.add(relative.as_posix())
     if not normalized and not allow_empty:
         raise EvidenceError("a nonempty concrete local file scope is required")
