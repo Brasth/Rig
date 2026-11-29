@@ -25,9 +25,11 @@ def _reject_expansion(payload):
 
     def walk(value):
         if isinstance(value, dict):
-            if set(value) & EXPAND_KEYS:
+            bad = sorted(set(value) & EXPAND_KEYS)
+            if bad:
                 raise CoordinationError(
                     "coordination never expands files/resources/effects/dependencies/frozen contracts"
+                    f" (remove payload key(s): {', '.join(bad)}; describe the need in text instead)"
                 )
             for item in value.values():
                 walk(item)
