@@ -195,12 +195,18 @@ def measurement_requirement(measure):
     """One sentence stating what a measure must show, derived only from the contract fields."""
     metric = measure["metric"]
     what = "wall time in ms" if metric["source"] == "wall_time_ms" else f"'{metric['key']}'"
-    threshold, direction = measure["threshold"], measure["direction"]
-    if threshold["kind"] == "ratio":
-        need = f"at least {threshold['value']:g}x {direction} than before the work"
-    else:
-        need = f"at {'most' if direction == 'lower' else 'least'} {threshold['value']:g}"
-    return f"Median {what} over {measure['runs']} run(s) must be {need}."
+    direction = measure["direction"]
+
+    def bound(value):
+        if value["kind"] == "ratio":
+            return f"at least {value['value']:g}x {direction} than before the work"
+        return f"at {'most' if direction == 'lower' else 'least'} {value['value']:g}"
+
+    required = f"Median {what} over {measure['runs']} run(s) must be {bound(measure['threshold'])}."
+    if "stretch" not in measure:
+        return required
+    # Aim high, accept on the floor: both numbers come from the contract, so they cannot disagree with it.
+    return f"Target: {bound(measure['stretch'])}. Required for acceptance: {required}"
 
 
 def render(draft):

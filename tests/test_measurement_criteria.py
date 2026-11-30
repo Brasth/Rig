@@ -176,6 +176,76 @@ class MeasurementCriteria(NativeHarness):
         self.assertTrue(run("higher", "ratio", 1, [5, 6, 7], [6, 8, 9])["noisy"])
         json.dumps(zero, allow_nan=False)
 
+    def test_stretch_target_is_reported_and_never_required(self):
+        contract = self.measured({"stretch": {"kind": "ratio", "value": 100}})
+        self.assertNotEqual(contracts.fingerprint(self.normalize(contract)),
+                            contracts.fingerprint(self.normalize(self.measured())))
+        self.begin(contract)
+        (self.repo / "subject.txt").write_text("x" * 30)   # 3x: meets the floor, far from the target
+        evaluation = self.measure()["evaluation"]
+        self.assertEqual((evaluation["passed"], evaluation["stretch_met"], evaluation["stretch_target"]),
+                         (True, False, 100.0))
+        outcome = self.accept()["criterion_outcomes"][0]
+        self.assertEqual((outcome["result"], outcome["stretch_met"]), ("pass", False))
+        self.assertEqual(verification.assessment(self.repo, self.folder, refresh=True)["state"], "verified")
+
+    def test_stretch_met_and_absence(self):
+        def run(direction, kind, value, stretch, before, after):
+            measure = {"direction": direction, "threshold": {"kind": kind, "value": value}}
+            if stretch is not None:
+                measure["stretch"] = {"kind": kind, "value": stretch}
+            row = lambda samples: {"median": sorted(samples)[len(samples) // 2], "min": min(samples), "max": max(samples)}
+            return measurements.evaluate(measure, row(before), row(after))
+        self.assertNotIn("stretch_met", run("lower", "ratio", 2, None, [10], [5]))
+        self.assertTrue(run("lower", "ratio", 2, 10, [100], [10])["stretch_met"])
+        self.assertTrue(run("lower", "ratio", 2, 10, [100], [0])["stretch_met"])
+        self.assertFalse(run("lower", "ratio", 2, 10, [100], [20])["stretch_met"])
+        self.assertTrue(run("higher", "ratio", 2, 4, [5], [20])["stretch_met"])
+        self.assertTrue(run("lower", "absolute", 50, 10, [100], [10])["stretch_met"])
+        self.assertFalse(run("lower", "absolute", 50, 10, [100], [40])["stretch_met"])
+        self.assertTrue(run("higher", "absolute", 50, 90, [10], [95])["stretch_met"])
+        missed = run("lower", "ratio", 3, 10, [100], [50])
+        self.assertEqual((missed["passed"], missed["stretch_met"]), (False, False))
+
+    def test_stretch_validation_and_brief_line(self):
+        import preparation_handoff
+        stretch = lambda **change: self.normalize(self.measured(change))["criteria"][0]["measure"]
+        self.assertEqual(stretch(stretch={"kind": "ratio", "value": 3})["stretch"], {"kind": "ratio", "value": 3.0})
+        self.assertNotIn("stretch", stretch())
+        invalid = {
+            "weaker ratio": {"stretch": {"kind": "ratio", "value": 2}},
+            "other kind": {"stretch": {"kind": "absolute", "value": 1}},
+            "weaker absolute lower": {"threshold": {"kind": "absolute", "value": 10}, "stretch": {"kind": "absolute", "value": 20}},
+            "weaker absolute higher": {"direction": "higher", "threshold": {"kind": "absolute", "value": 10},
+                                       "stretch": {"kind": "absolute", "value": 5}},
+            "zero ratio": {"stretch": {"kind": "ratio", "value": 0}},
+            "text": {"stretch": {"kind": "ratio", "value": "100"}}, "extra": {"stretch": {"kind": "ratio", "value": 9, "x": 1}},
+            "null": {"stretch": None},
+        }
+        for name, change in invalid.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                stretch(**change)
+        stretch(threshold={"kind": "absolute", "value": 10}, stretch={"kind": "absolute", "value": 2})
+        line = preparation_handoff.measurement_requirement(stretch(stretch={"kind": "ratio", "value": 100}))
+        self.assertEqual(line, "Target: at least 100x lower than before the work. Required for acceptance: "
+                               "Median 'bytes' over 3 run(s) must be at least 3x lower than before the work.")
+        absolute = stretch(threshold={"kind": "absolute", "value": 10}, stretch={"kind": "absolute", "value": 2})
+        self.assertIn("Target: at most 2. Required for acceptance:", preparation_handoff.measurement_requirement(absolute))
+
+    def test_prepared_brief_changes_with_the_stretch_value(self):
+        import preparation_binding
+        import preparation_inputs
+        measure = self.measured()["criteria"][0]["measure"]
+        def built(value):
+            draft = preparation_inputs.normalize(self.repo, {
+                "task": "Shrink the subject", "files": ["subject.txt"],
+                "measurements": [{**measure, "stretch": {"kind": "ratio", "value": value}}]})
+            return preparation_binding.build(self.repo, draft)
+        (first, details), (second, _) = built(100), built(50)
+        self.assertIn("Target: at least 100x lower than before the work.", details["brief"])
+        self.assertEqual(details["contract"]["criteria"][0]["measure"]["stretch"], {"kind": "ratio", "value": 100.0})
+        self.assertNotEqual(first["fingerprint"], second["fingerprint"])
+
     def test_contract_validation(self):
         normalized = self.normalize(self.measured())
         measure = normalized["criteria"][0]["measure"]

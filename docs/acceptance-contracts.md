@@ -229,6 +229,25 @@ declares an exact command that yields one number per run:
   with `lower` allows the result to be up to about 11% worse. `absolute` is a
   bound on the after-median alone.
 
+### Stretch targets
+
+A measure may add `stretch` next to `threshold`, so the worker aims high while
+acceptance stays on the floor:
+
+```json
+"threshold": {"kind": "ratio", "value": 3},
+"stretch":   {"kind": "ratio", "value": 100}
+```
+
+- `stretch` uses the same `kind` as `threshold` and must be at least as
+  demanding in the declared direction; a weaker one is rejected.
+- It never affects acceptance. The evaluation and the accepted outcome report
+  `stretch_met` and `stretch_target` beside the achieved value.
+- A prepared brief states both numbers on one line, generated from the
+  contract: "Target: at least 100x lower than before the work. Required for
+  acceptance: ...". Changing the stretch changes the brief and the fingerprint.
+- Contracts without `stretch` keep their fingerprints.
+
 How it runs:
 
 1. **Before.** `rig_job_start` and `rig_job_launch` sample the command on the

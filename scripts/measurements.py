@@ -112,23 +112,35 @@ def evaluate(measure, before, after):
     threshold = measure["threshold"]
     if threshold["kind"] == "absolute":
         achieved = new
-        passed = new <= threshold["value"] if lower else new >= threshold["value"]
     else:
         better, worse = (old, new) if lower else (new, old)  # ratio is "how many times better"
         if worse > 0:
             achieved = better / worse if better >= 0 else None
         else:
             achieved = math.inf if better > 0 else None
-        passed = achieved is not None and achieved >= threshold["value"]
+
+    def meets(bound):
+        if achieved is None:
+            return False
+        if bound["kind"] == "absolute" and lower:
+            return achieved <= bound["value"]
+        return achieved >= bound["value"]
+
+    passed, stretch = meets(threshold), measure.get("stretch")
+    stretch_met = meets(stretch) if stretch else None
     # Overlapping ranges mean a single run could not tell the two states apart.
     noisy = after["max"] >= before["min"] if lower else after["min"] <= before["max"]
     if achieved is not None and math.isinf(achieved):
         achieved = "unbounded"  # JSON has no infinity; the worse side measured zero
     elif achieved is not None:
         achieved = round(achieved, 6)
-    return {"passed": bool(passed), "achieved": achieved, "required": threshold["value"],
-            "kind": threshold["kind"], "direction": measure["direction"], "noisy": bool(noisy),
-            "before_median": old, "after_median": new}
+    result = {"passed": bool(passed), "achieved": achieved, "required": threshold["value"],
+              "kind": threshold["kind"], "direction": measure["direction"], "noisy": bool(noisy),
+              "before_median": old, "after_median": new}
+    if stretch:
+        # Reported, never required: acceptance depends on the threshold alone.
+        result.update(stretch_met=bool(stretch_met), stretch_target=stretch["value"])
+    return result
 
 
 def store(folder, binding, phase, record):

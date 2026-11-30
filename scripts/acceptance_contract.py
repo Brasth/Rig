@@ -60,7 +60,7 @@ def _number(value, label):
 def measure(repo, value):
     """Normalize the ``measure`` of a measurement criterion: an exact command that yields one number per run."""
     fields = {"id", "argv", "cwd", "runs", "metric", "direction", "threshold"}
-    _keys(value, fields, fields - {"cwd"}, "criterion measure")
+    _keys(value, fields | {"stretch"}, fields - {"cwd"}, "criterion measure")
     runs = value["runs"]
     if type(runs) is not int or not 1 <= runs <= 30:
         raise ContractError("measure runs must be an integer from 1 to 30")
@@ -76,16 +76,32 @@ def measure(repo, value):
     direction = value["direction"]
     if not isinstance(direction, str) or direction not in ("lower", "higher"):
         raise ContractError("measure direction must be lower or higher")
-    threshold = value["threshold"]
-    _keys(threshold, {"kind", "value"}, {"kind", "value"}, "measure threshold")
-    if not isinstance(threshold["kind"], str) or threshold["kind"] not in ("ratio", "absolute"):
-        raise ContractError("measure threshold kind must be ratio or absolute")
-    limit = _number(threshold["value"], "measure threshold value")
-    if threshold["kind"] == "ratio" and limit <= 0:
-        raise ContractError("a ratio threshold must be greater than zero")
-    return {"id": name(value["id"], "measure ID"), "argv": _argv(value["argv"], "criterion measure"),
-            "cwd": evidence.normalize_cwd(repo, value.get("cwd")), "runs": runs, "metric": metric,
-            "direction": direction, "threshold": {"kind": threshold["kind"], "value": limit}}
+    threshold = _bound(value["threshold"], "threshold")
+    result = {"id": name(value["id"], "measure ID"), "argv": _argv(value["argv"], "criterion measure"),
+              "cwd": evidence.normalize_cwd(repo, value.get("cwd")), "runs": runs, "metric": metric,
+              "direction": direction, "threshold": threshold}
+    if "stretch" in value:
+        # An aspirational target shown to the worker. It never affects acceptance, and it is
+        # omitted when absent so contracts without one keep their fingerprints.
+        stretch = _bound(value["stretch"], "stretch")
+        if stretch["kind"] != threshold["kind"]:
+            raise ContractError("measure stretch must use the same kind as its threshold")
+        easier = (stretch["value"] > threshold["value"] if threshold["kind"] == "absolute" and direction == "lower"
+                  else stretch["value"] < threshold["value"])
+        if easier:
+            raise ContractError("measure stretch must be at least as demanding as its threshold")
+        result["stretch"] = stretch
+    return result
+
+
+def _bound(value, label):
+    _keys(value, {"kind", "value"}, {"kind", "value"}, f"measure {label}")
+    if not isinstance(value["kind"], str) or value["kind"] not in ("ratio", "absolute"):
+        raise ContractError(f"measure {label} kind must be ratio or absolute")
+    limit = _number(value["value"], f"measure {label} value")
+    if value["kind"] == "ratio" and limit <= 0:
+        raise ContractError(f"a ratio {label} must be greater than zero")
+    return {"kind": value["kind"], "value": limit}
 
 
 def fingerprint(contract):

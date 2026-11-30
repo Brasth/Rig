@@ -102,6 +102,9 @@ MEASURE_SCHEMA = {
         "threshold": {"type": "object", "additionalProperties": False, "required": ["kind", "value"], "properties": {
             "kind": {"type": "string", "enum": ["ratio", "absolute"], "description": "ratio: how many times better the after-median must be than the before-median. absolute: a bound on the after-median."},
             "value": {"type": "number"}}},
+        "stretch": {"type": "object", "additionalProperties": False, "required": ["kind", "value"],
+            "description": "Optional aspirational target, same kind as threshold and at least as demanding. Shown to the worker and reported as stretch_met; it never affects acceptance.",
+            "properties": {"kind": {"type": "string", "enum": ["ratio", "absolute"]}, "value": {"type": "number"}}},
     }, "required": ["id", "argv", "runs", "metric", "direction", "threshold"],
 }
 

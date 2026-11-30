@@ -30,7 +30,7 @@ INPUT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["t
                 "cwd": {"type": "string"}, "description": {"type": "string"},
                 "runs": {"type": "integer", "minimum": 1, "maximum": 30},
                 "metric": {"type": "object"}, "direction": {"enum": ["lower", "higher"]},
-                "threshold": {"type": "object"}}}},
+                "threshold": {"type": "object"}, "stretch": {"type": "object"}}}},
         "recipe": {"enum": ["bugfix", "research-implement", "ui-validation"]},
         "research_sources": {"type": "array", "maxItems": 100, "items": {"type": "string"}},
         # Optional structured handoff; omission and an explicit [] are different facts.

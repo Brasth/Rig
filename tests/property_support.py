@@ -58,9 +58,13 @@ def measure(rng, ident):
     metric = rng.choice([{"source": "wall_time_ms"}, {"source": "stdout_json", "key": _name(rng, "key")}])
     kind = rng.choice(["ratio", "absolute"])
     value = rng.choice([rng.randint(1, 100), round(rng.uniform(0.1, 50), 3)])
-    return {"id": ident, "argv": [sys.executable, "-c", "print(%d)" % rng.randint(0, 999)],
-            "cwd": rng.choice(DIRECTORIES), "runs": rng.randint(1, 30), "metric": metric,
-            "direction": rng.choice(["lower", "higher"]), "threshold": {"kind": kind, "value": value}}
+    result = {"id": ident, "argv": [sys.executable, "-c", "print(%d)" % rng.randint(0, 999)],
+              "cwd": rng.choice(DIRECTORIES), "runs": rng.randint(1, 30), "metric": metric,
+              "direction": rng.choice(["lower", "higher"]), "threshold": {"kind": kind, "value": value}}
+    if rng.random() < 0.4:
+        easier_is_larger = kind == "absolute" and result["direction"] == "lower"
+        result["stretch"] = {"kind": kind, "value": value / 2 if easier_is_larger else value * 2}
+    return result
 
 
 def contract(rng, files=FILES):
@@ -144,8 +148,10 @@ def semantic_mutation(rng, value):
         if choice == "measure_runs":
             target["runs"] = target["runs"] % 30 + 1
         elif choice == "measure_threshold":
+            target.pop("stretch", None)
             target["threshold"]["value"] += 1
         else:
+            target.pop("stretch", None)  # an absolute stretch is only valid for one direction
             target["direction"] = "higher" if target["direction"] == "lower" else "lower"
     elif choice == "expect_fail_before":
         row = rng.choice(_with_check(value))
@@ -307,6 +313,8 @@ INVALID = [
     ("measure-value-nan", _measure_field("threshold", {"kind": "absolute", "value": float("nan")})),
     ("measure-unknown-key", _measure_field("shell", True)),
     ("measure-with-red-flag", _measure_with_red_flag),
+    ("measure-stretch-weaker", _measure_field("stretch", {"kind": "ratio", "value": 1e-9})),
+    ("measure-stretch-kind", _measure_field("stretch", {"kind": "percent", "value": 1})),
     ("expect-fail-false", _expect_fail(False)),
     ("expect-fail-text", _expect_fail("true")),
     ("expect-fail-on-review", _expect_fail_on_review),
