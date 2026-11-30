@@ -69,7 +69,7 @@ A tool named `codex_apps.NAME` is a connected app (Asana, GitHub, ...) whose sig
 
 ## Screenshots and a walkthrough drawn from scenes (2026-10-22)
 
-`docs/media/` holds screenshots of every rig shell screen in light and dark, and a 24-second walkthrough (webm and mp4) of a request typed in, the parent working with helpers beside it, the diff under its answer, review and commit. None of it is captured from a screen: `rig-shell --scene FILE --color` draws an app screen from a JSON scene (the conversation, who answers, the open file, the doctor's findings, the settings) and `--once --color` the board, and `scripts/media/render.py` and `record.py` turn the frames into WebP and video with a headless Chromium and ffmpeg. The README opens on the conversation screenshot and links the walkthrough. Rebuilt prebuilt shells.
+`docs/media/` holds screenshots of every rig shell screen in light and dark, and a 24-second walkthrough (webm and mp4) of a request typed in, the parent working with helpers beside it, the diff under its answer, review and commit. None of it is captured from a screen: `rig-shell --scene FILE --color` draws an app screen from a JSON scene (the conversation, who answers, the open file, the doctor's findings, the settings) and `--once --color` the board, and `tools/media/render.py` and `record.py` turn the frames into WebP and video with a headless Chromium and ffmpeg. The README opens on the conversation screenshot and links the walkthrough. Rebuilt prebuilt shells.
 
 ## Easier to start and to use: one-step first run, a what-next bar, help by task, plain errors, short Settings (2026-10-22)
 

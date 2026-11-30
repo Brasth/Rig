@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Record the rig shell walkthrough as a video, from scenes rather than a screen.
 
-    python3 scripts/media/record.py                 # docs/media/rig-shell-walkthrough.{webm,mp4} and its poster
-    python3 scripts/media/record.py --mobile        # the phone version: 60x36 cells, 720x936, rig-shell-walkthrough-mobile.*
-    python3 scripts/media/record.py --theme dark --fps 12 --out /tmp/clip
+    python3 tools/media/record.py                 # docs/media/rig-shell-walkthrough.{webm,mp4} and its poster
+    python3 tools/media/record.py --mobile        # the phone version: 60x36 cells, 720x936, rig-shell-walkthrough-mobile.*
+    python3 tools/media/record.py --theme dark --fps 12 --out /tmp/clip
 
 The story below is a list of moments: the screen as a scene (what ``rig-shell --scene`` draws), with typing and the
 parent's answer streaming in made of many small frames. Every distinct frame is drawn once (frame.py) and ffmpeg joins
