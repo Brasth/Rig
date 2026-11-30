@@ -52,7 +52,7 @@ def draft_gaps(repo, draft):
         gaps.append("Parent must select concrete writer files.")
     if not draft["checks"] and not draft["manual_criteria"] and not draft.get("measurements"):
         gaps.append("Parent must supply exact checks or explicit manual acceptance criteria.")
-    if draft["recipe"] == "research-implement" and not draft["research_sources"]:
+    if draft["recipe"] in inputs.RESEARCH_RECIPES and not draft["research_sources"]:
         gaps.append("Parent must supply existing, disjoint research_sources for this recipe.")
     return gaps
 

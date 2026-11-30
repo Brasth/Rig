@@ -10,6 +10,7 @@ import context_packages as context
 import preparation_handoff as handoff
 import verification
 
+RESEARCH_RECIPES = ("research-implement", "invariant-hunt")
 INPUT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["task"],
     "properties": {
         "task": {"type": "string", "minLength": 1, "maxLength": 16384},
@@ -31,7 +32,7 @@ INPUT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["t
                 "runs": {"type": "integer", "minimum": 1, "maximum": 30},
                 "metric": {"type": "object"}, "direction": {"enum": ["lower", "higher"]},
                 "threshold": {"type": "object"}, "stretch": {"type": "object"}}}},
-        "recipe": {"enum": ["bugfix", "research-implement", "ui-validation"]},
+        "recipe": {"enum": ["bugfix", "research-implement", "ui-validation", "optimize", "prune", "invariant-hunt"]},
         "research_sources": {"type": "array", "maxItems": 100, "items": {"type": "string"}},
         # Optional structured handoff; omission and an explicit [] are different facts.
         **handoff.SCHEMA,
@@ -143,7 +144,7 @@ def normalize(repo, value):
         raise ValueError("unknown workflow recipe")
     out["recipe"] = recipe
     out["research_sources"] = paths(root, value.get("research_sources", []), "research_sources", 100)
-    if out["research_sources"] and recipe != "research-implement":
-        raise ValueError("research_sources requires research-implement recipe")
+    if out["research_sources"] and recipe not in RESEARCH_RECIPES:
+        raise ValueError("research_sources requires a recipe with a research stage: " + ", ".join(RESEARCH_RECIPES))
     out.update(handoff.normalize(value, out["files"]))
     return out

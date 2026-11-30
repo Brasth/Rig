@@ -33,7 +33,7 @@ Save as `task.json` after adapting paths, checks and evidence to your project (i
 }
 ```
 
-MCP `rig_task_prepare` takes `repo` and `selection` with the same JSON. Supported recipes: `bugfix`, `research-implement`, `ui-validation`.
+MCP `rig_task_prepare` takes `repo` and `selection` with the same JSON. Supported recipes: `bugfix`, `research-implement`, `ui-validation`, `optimize`, `prune`, `invariant-hunt`. The last three stay unresolved until the draft carries the [evidence they require](workflow-recipes.md#ambitious-recipes).
 
 ## How it works
 

@@ -35,6 +35,78 @@ class WorkflowRecipes(unittest.TestCase):
              "evidence_type": "check", "verifier_role": "parent",
              "check": {"id": "save-tests", "argv": ["python3", "-c", "print('ok')"]}}]}
 
+    def measured(self, direction="lower"):
+        return {"id": "measured", "description": "The number improves", "scope": ["src/app.py"],
+                "evidence_type": "measurement", "verifier_role": "parent",
+                "measure": {"id": "size", "argv": ["python3", "-c", "print('{\"n\": 1}')"], "runs": 3,
+                            "metric": {"source": "stdout_json", "key": "n"}, "direction": direction,
+                            "threshold": {"kind": "ratio", "value": 2}, "stretch": {"kind": "ratio", "value": 50}}}
+
+    def reviewed(self):
+        return {"id": "counterexamples", "description": "Parent reviewed every reported counterexample",
+                "scope": ["src/app.py"], "evidence_type": "review_assertion", "verifier_role": "parent",
+                "artifact_kind": "counterexample-review"}
+
+    def with_criteria(self, *extra, check=True):
+        contract = self.contract()
+        contract["criteria"] = ([contract["criteria"][0]] if check else []) + list(extra)
+        return contract
+
+    def test_ambitious_recipes_are_listed_and_preview_with_their_evidence(self):
+        self.assertEqual(recipes.NAMES[-3:], ("optimize", "prune", "invariant-hunt"))
+        cases = {
+            "optimize": (self.params, self.with_criteria(self.measured()), ["implement", "review", "final-verify"]),
+            "prune": (self.params, self.with_criteria(self.measured()), ["implement", "final-verify"]),
+            "invariant-hunt": ({**self.params, "research_sources": ["docs/design.md"]},
+                               self.with_criteria(self.reviewed()), ["research", "implement", "final-verify"]),
+        }
+        before = self.tree()
+        for name, (params, contract, nodes) in cases.items():
+            with self.subTest(name):
+                result = recipes.preview(self.repo, name, {**params, "acceptance_contracts": {"implement": contract}})
+                self.assertEqual([node["id"] for node in result["nodes"]], nodes)
+                self.assertTrue(result["preview_only"])
+                self.assertIn("accepted on mechanical evidence", " ".join(result["constraints"]))
+                implement = next(node for node in result["spec"]["nodes"] if node["id"] == "implement")
+                self.assertEqual(len(implement["acceptance_contract"]["criteria"]), 2)
+                self.assertEqual(result, recipes.preview(self.repo, name, {**params, "acceptance_contracts": {"implement": contract}}))
+        self.assertEqual(self.tree(), before)
+
+    def test_ambitious_recipes_refuse_a_workflow_without_their_evidence(self):
+        research = {**self.params, "research_sources": ["docs/design.md"]}
+        cases = [
+            ("optimize", self.params, None, "must include a measurement criterion .* and a check criterion"),
+            ("optimize", self.params, self.with_criteria(), "must include a measurement criterion"),
+            ("optimize", self.params, self.with_criteria(self.measured(), check=False), "must include a check criterion"),
+            ("prune", self.params, self.with_criteria(self.measured("higher")), "must include a measurement criterion with direction lower"),
+            ("prune", self.params, self.with_criteria(self.measured(), check=False), "must include a check criterion"),
+            ("invariant-hunt", research, self.with_criteria(), "must include a review_assertion criterion"),
+            ("invariant-hunt", research, self.with_criteria(self.reviewed(), check=False), "must include a check criterion"),
+        ]
+        for name, params, contract, pattern in cases:
+            with self.subTest(name, pattern=pattern), self.assertRaisesRegex(wf.WorkflowError, f"recipe {name}: acceptance_contracts.implement {pattern}"):
+                recipes.preview(self.repo, name, {**params, **({"acceptance_contracts": {"implement": contract}} if contract else {})})
+        # Evidence on another stage does not count for the writer.
+        with self.assertRaisesRegex(wf.WorkflowError, "acceptance_contracts.implement"):
+            recipes.preview(self.repo, "prune", {**self.params, "acceptance_contracts": {
+                "final-verify": self.with_criteria(self.measured())}})
+        with self.assertRaisesRegex(wf.WorkflowError, "missing or unsupported"):
+            recipes.preview(self.repo, "invariant-hunt", {**self.params, "acceptance_contracts": {
+                "implement": self.with_criteria(self.reviewed())}})
+
+    def test_documented_examples_preview(self):
+        examples = Path(recipes.__file__).resolve().parents[1] / "docs" / "examples"
+        for name in ("optimize", "prune", "invariant-hunt"):
+            with self.subTest(name):
+                parameters = json.loads((examples / f"recipe-{name}.json").read_text())
+                result = recipes.preview(self.repo, name, parameters)
+                self.assertEqual(result["recipe"]["name"], name)
+                self.assertEqual(recipes.missing_evidence(name, result["parameters"]["acceptance_contracts"]), [])
+
+    def test_existing_recipes_need_no_evidence(self):
+        for name in ("bugfix", "research-implement", "ui-validation"):
+            self.assertEqual(recipes.missing_evidence(name, {}), [])
+
     def tree(self):
         return {str(p.relative_to(self.repo)): p.read_bytes() for p in self.repo.rglob("*") if p.is_file()}
 

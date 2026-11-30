@@ -41,7 +41,7 @@ class WorkflowRecipeInstall(unittest.TestCase):
             listed = subprocess.run(["bash", str(kit / "bin/rig"), "workflow", "recipe", "list", "--json"],
                                     cwd=repo, env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(listed.returncode, 0, listed.stderr)
-            self.assertEqual([row["name"] for row in json.loads(listed.stdout)], ["bugfix", "research-implement", "ui-validation"])
+            self.assertEqual([row["name"] for row in json.loads(listed.stdout)], ["bugfix", "research-implement", "ui-validation", "optimize", "prune", "invariant-hunt"])
             (repo / "app.py").write_text("pass\n")
             preview = subprocess.run(["bash", str(kit / "bin/rig"), "workflow", "recipe", "preview", "ui-validation", "--json"],
                                      cwd=repo, env=env, input=json.dumps({"task": "Inspect save UI", "files": ["app.py"]}),

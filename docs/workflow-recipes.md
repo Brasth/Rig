@@ -7,6 +7,12 @@ Templates for common multi-step work. Preview shows what a workflow will do; cre
 - `bugfix`: implement → independent review → final verify (parent)
 - `research-implement`: read source files → implement → final verify
 - `ui-validation`: parent visual checks + verify node (parent-only)
+- `optimize`: implement → independent review → final verify, accepted on a measured improvement
+- `prune`: implement → final verify, accepted on a measured reduction with the tests still passing
+- `invariant-hunt`: read source files → write a test per invariant → final verify
+
+The last three are [ambitious recipes](#ambitious-recipes): preview refuses them
+unless the writer's contract carries the evidence that makes the goal safe.
 
 Preview (read-only):
 
@@ -28,7 +34,7 @@ All recipes require:
   escaping aliases are refused. New concrete files are allowed. Resolved aliases
   join the same scope admission would protect
 
-Only `research-implement` additionally requires `research_sources`: 1–100
+`research-implement` and `invariant-hunt` additionally require `research_sources`: 1–100
 existing readable repository-relative source files. Sources are read-only and
 are not added to the writer's scope.
 
@@ -120,6 +126,55 @@ For a repository containing `docs/design.md` and `src/app.py`, this is a usable
 
 The example requires the repository's own `tests/test_save.py` for the declared
 check to pass later. Preview does not execute or assert that check.
+
+## Ambitious recipes
+
+These recipes exist so a goal can be stated ambitiously ("make this far faster",
+"delete what is not needed", "find every implicit invariant") while acceptance
+stays mechanical. Each one requires specific criteria in
+`acceptance_contracts.implement`, checked at preview on the normalized contract:
+
+| Recipe | Stages | The `implement` contract must include |
+|--------|--------|----------------------------------------|
+| `optimize` | implement, independent review, final verify | a [measurement criterion](acceptance-contracts.md#measurement-criteria) and a check criterion |
+| `prune` | implement, final verify | a measurement criterion with `direction: lower` and a check criterion |
+| `invariant-hunt` | research, implement, final verify | a check criterion and a `review_assertion` criterion |
+
+A missing criterion fails preview with a message naming it, for example
+`recipe optimize: acceptance_contracts.implement must include a measurement
+criterion (the number that must improve)`. Evidence on another stage does not
+count. `rig task prepare` with one of these recipes reports the same message as
+an unresolved item instead of failing, so a draft can be completed step by step.
+
+How to use them:
+
+- **`optimize`.** The measurement is the number that must improve and the check
+  is the regression suite. Give the measure a `stretch` well above its
+  `threshold`: the worker is told to aim for the stretch, and acceptance uses
+  the threshold. The baseline is taken before the job starts, so the benchmark
+  command must already work. The independent reviewer looks for correctness
+  lost to the optimization.
+- **`prune`.** The measurement is a size chosen by the parent, such as a line or
+  file count printed as JSON, and the check is the suite that must keep passing.
+  Rig does not choose the metric. Count only the declared files, so moving code
+  elsewhere cannot satisfy it.
+- **`invariant-hunt`.** The research stage reads the supplied sources and lists
+  the invariants the code relies on. The writer adds one test per invariant in
+  separate, new test files. An invariant that does not hold is a counterexample:
+  it is written as a failing reproduction under the job's `evidence/` directory,
+  not added to the suite, and the `review_assertion` records the parent's
+  decision on each one. No formal proof is claimed. The existing rule that
+  research sources and writer files are disjoint is what forces the tests into
+  their own files.
+
+Worked parameter files: [optimize](examples/recipe-optimize.json),
+[prune](examples/recipe-prune.json) and
+[invariant-hunt](examples/recipe-invariant-hunt.json). Adapt the paths, checks
+and measure commands to your repository; preview does not run them.
+
+Not included: a recipe that turns previously fixed bugs into property tests.
+Proving such a test red needs a check run against the commit before each fix,
+which this release does not support.
 
 ## Review, then explicitly create and advance
 

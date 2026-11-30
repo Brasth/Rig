@@ -32,7 +32,7 @@ def prepare(repo, selection):
     parameters, recipe_preview = None, None
     if draft["recipe"]:
         parameters = {"task": draft["task"], "files": draft["files"]}
-        if draft["recipe"] == "research-implement":
+        if draft["recipe"] in inputs.RESEARCH_RECIPES:
             parameters["research_sources"] = draft["research_sources"]
         if contract:
             # Writer and parent final verifier use parent criteria; independent review remains separate.
@@ -44,7 +44,10 @@ def prepare(repo, selection):
             if node in {item["id"] for item in declared if item["role"] in workflow_recipes.wf.WRITE_ROLES}:
                 # Only the writer node carries the prepared brief; reviewers and final verifiers do not.
                 parameters["preparations"] = {node: preparation}
-        if draft["files"] and (draft["recipe"] != "research-implement" or draft["research_sources"]):
+        # A draft that still lacks the evidence its recipe requires is unresolved, not an error.
+        lacking = workflow_recipes.missing_evidence(draft["recipe"], parameters.get("acceptance_contracts", {}))
+        gaps += lacking
+        if not lacking and draft["files"] and (draft["recipe"] not in inputs.RESEARCH_RECIPES or draft["research_sources"]):
             recipe_preview = workflow_recipes.preview(repo, draft["recipe"], parameters)
     operations = ["Parent reviews draft scope, brief, checks and manual criteria."]
     if draft["references"]:

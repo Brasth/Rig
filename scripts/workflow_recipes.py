@@ -22,7 +22,20 @@ import workflow_state as wf
 
 RecipeError = wf.WorkflowError
 CATALOG = Path(__file__).resolve().parents[1] / "templates" / "workflows"
-NAMES = ("bugfix", "research-implement", "ui-validation")
+NAMES = ("bugfix", "research-implement", "ui-validation", "optimize", "prune", "invariant-hunt")
+# Recipes whose goal is only safe with mechanical evidence: node ID to the criteria its
+# acceptance contract must contain. Preview refuses a workflow that lacks them.
+REQUIRED_EVIDENCE = {
+    "optimize": {"implement": ("measurement", "check")},
+    "prune": {"implement": ("measurement:lower", "check")},
+    "invariant-hunt": {"implement": ("check", "review_assertion")},
+}
+_EVIDENCE_LABELS = {
+    "measurement": "a measurement criterion (the number that must improve)",
+    "measurement:lower": "a measurement criterion with direction lower (the size that must shrink)",
+    "check": "a check criterion (the behavior that must keep passing)",
+    "review_assertion": "a review_assertion criterion (the parent's review of reported counterexamples)",
+}
 MAX_INPUT_BYTES = 1024 * 1024
 PARAMETERS = {
     "task": {"type": "string", "minLength": 1, "maxLength": 16384},
@@ -152,6 +165,28 @@ def _stage_map(value, node_ids, label):
     return value
 
 
+def _has_evidence(contract, kind):
+    wanted, _, direction = kind.partition(":")
+    return any(row["evidence_type"] == wanted and (not direction or row["measure"]["direction"] == direction)
+               for row in (contract or {}).get("criteria", []))
+
+
+def missing_evidence(name, contracts):
+    """Messages for the criteria a recipe requires and ``contracts`` (node ID to normalized contract) lacks."""
+    problems = []
+    for node_id, kinds in REQUIRED_EVIDENCE.get(name, {}).items():
+        missing = [_EVIDENCE_LABELS[kind] for kind in kinds if not _has_evidence(contracts.get(node_id), kind)]
+        if missing:
+            problems.append(f"recipe {name}: acceptance_contracts.{node_id} must include " + " and ".join(missing))
+    return problems
+
+
+def _require_evidence(name, spec):
+    problems = missing_evidence(name, {node["id"]: node.get("acceptance_contract") for node in spec["nodes"]})
+    if problems:
+        raise RecipeError("; ".join(problems))
+
+
 def preview(repo, name, parameters, version=1):
     """Read and normalize only. Execution remains explicit workflow create/advance."""
     recipe = _recipe(name, version)
@@ -226,6 +261,7 @@ def preview(repo, name, parameters, version=1):
     for node in spec["nodes"]:
         if "acceptance_contract" in node:
             params["acceptance_contracts"][node["id"]] = copy.deepcopy(node["acceptance_contract"])
+    _require_evidence(name, spec)
     return {"schema_version": 1, "preview_only": True,
             "recipe": {"name": name, "version": version, "hash": _hash(recipe)},
             "parameters": params, "parameters_hash": _hash(params),
@@ -242,6 +278,8 @@ def preview(repo, name, parameters, version=1):
                 "Acceptance contracts bind only their named nodes; passing work still requires current parent acceptance.",
                 *(["Independent review requires a different known actual provider at advance; unavailable review stays blocked without fallback."]
                   if any(node["role"] == "review" for node in spec["nodes"]) else []),
+                *(["This recipe is accepted on mechanical evidence: its required criteria were checked at preview and cannot be dropped later."]
+                  if name in REQUIRED_EVIDENCE else []),
                 *(["Research sources must remain readable repository files disjoint from writer scope, even when the writer depends on research."]
                   if "research_sources" in params else []),
             ]}

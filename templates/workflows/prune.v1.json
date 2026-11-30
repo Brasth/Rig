@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "name": "prune",
+  "version": 1,
+  "description": "Remove code from the declared files while a required check keeps passing, then parent final verification.",
+  "required_parameters": [
+    "task",
+    "files"
+  ],
+  "optional_parameters": [
+    "resources",
+    "acceptance_contracts",
+    "context_packages"
+  ],
+  "nodes": [
+    {
+      "id": "implement",
+      "role": "implement",
+      "task_domain": "general",
+      "effects": "local",
+      "scope": "files",
+      "depends_on": [],
+      "brief": "Remove what is not needed from the declared files. The acceptance contract measures the size that must shrink and names the check that must keep passing. Delete only what you can show is unused or redundant; do not weaken the check, and do not move code to files outside the declared scope to reduce the count. Report anything you chose to keep and why."
+    },
+    {
+      "id": "final-verify",
+      "role": "verify",
+      "effects": "none",
+      "scope": "files",
+      "depends_on": [
+        "implement"
+      ],
+      "final": true,
+      "brief": "Perform parent final verification after implementation acceptance. Report actual checks, measurements and remaining limitations."
+    }
+  ]
+}
