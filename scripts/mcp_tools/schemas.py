@@ -1549,6 +1549,10 @@ TOOLS.extend([
          "repo": {"type": "string"}, "job_id": {"type": "string"}, "workflow_id": {"type": "string"}},
          "oneOf": [{"required": ["job_id"], "not": {"required": ["workflow_id"]}},
                    {"required": ["workflow_id"], "not": {"required": ["job_id"]}}]}},
+    {"name": "rig_task_probe", "description": "Parent-only. Runs the exact read-only probe commands declared on a task draft's findings and stores a receipt for each that exits as expected. Returns the draft with probe_receipt added, for rig_task_prepare. Never launches work, changes a finding's status, or accepts anything.",
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
+     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["selection"],
+         "properties": {"repo": {"type": "string"}, "selection": preparation_inputs.INPUT_SCHEMA}}},
     {"name": "rig_task_prepare", "description": "Parent-selected, validated task draft. Never discovers files, runs checks, builds context, or launches work.",
      "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["selection"],
@@ -1633,6 +1637,7 @@ TOOL_ORDER = (
     "rig_bsk_status",
     "rig_recovery_guide",
     "rig_task_prepare",
+    "rig_task_probe",
 )
 CHILD_TOOL_ORDER = (
     "rig_job_doing",

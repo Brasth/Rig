@@ -16,7 +16,7 @@ from mcp_tools import load_registry
 
 class Modularization(unittest.TestCase):
     def test_existing_schemas_and_order_are_unchanged(self):
-        old = copy.deepcopy([tool for tool in rig_mcp.TOOLS if tool["name"] not in {"rig_recovery_guide", "rig_task_prepare", "rig_job_measure"}])
+        old = copy.deepcopy([tool for tool in rig_mcp.TOOLS if tool["name"] not in {"rig_recovery_guide", "rig_task_prepare", "rig_job_measure", "rig_task_probe"}])
         # Optional preparation inputs are the only additive change to these existing schemas.
         additive = {"rig_pick": "preparation", "rig_session": "preparation", "rig_job_start": "preparation",
                     "rig_job_launch": "preparation", "rig_workflow_extend": "preparations"}

@@ -23,6 +23,12 @@ def dispatch(ctx, state):
             return _err("unsupported task preparation arguments")
         result = task_preparation.prepare(repo, args.get("selection"))
         return {**_ok(json.dumps(result, indent=2)), "structuredContent": result}
+    if name == "rig_task_probe":
+        if set(args) - {"repo", "selection"}:
+            return _err("unsupported task probe arguments")
+        import task_probe
+        result = task_probe.run(repo, args.get("selection"))
+        return {**_ok(json.dumps(result, indent=2)), "structuredContent": result}
     rig_recipes = ctx.rig_recipes
     context_packages = ctx.context_packages
     if name in {"rig_context_preview", "rig_context_build"}:
@@ -47,6 +53,7 @@ def dispatch(ctx, state):
 
 HANDLERS = {
     "rig_task_prepare": dispatch,
+    "rig_task_probe": dispatch,
     "rig_context_preview": dispatch,
     "rig_context_build": dispatch,
     "rig_workflow_recipe_list": dispatch,

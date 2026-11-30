@@ -49,8 +49,8 @@ Fields (most optional):
 |-------|-------|
 | `task` | Required; what to do |
 | `files` | Writer files needed for executable work; helpful in draft |
-| `findings` | Optional. `verified` requires evidence (path, optional line); `hypothesis` allowed without evidence; tool does not validate factual truth |
-| `decisions` | Optional. Explicit choices made; `[]` means no decision needed; omitting signals readiness gap |
+| `findings` | Optional. `verified` requires evidence (path, optional line); `hypothesis` allowed without evidence; tool does not validate factual truth. A finding may add `id`, and a `probe` to show the claim was executed (see [probed findings](#probed-findings)) |
+| `decisions` | Optional. Explicit choices made; `[]` means no decision needed; omitting signals readiness gap. `based_on` may list the finding ids a decision depends on |
 | `changes` | Intended change per declared writer file, new or existing; `execution_ready` requires one for every writer |
 | `reading_order` | Entrypoints and patterns; execution_ready requires every existing writer file listed here with reason |
 | `checks` | Tests/validations to run after work. A check may add `"expect_fail_before": true`, which makes admission run it first and refuse a check that already passes (see [red-then-green checks](acceptance-contracts.md#red-then-green-checks)); OR use `manual_criteria` for parent-review (recorded evidence required, no auto-approval) |
@@ -59,6 +59,54 @@ Fields (most optional):
 | `remaining_work` | `"low"` \| `"medium"` \| `"high"` — work estimate after findings |
 
 **ready** = required draft inputs present. **execution_ready** additionally needs: change for every writer file, reading entry for every existing writer, explicit decisions (or `[]`), unknowns explicitly `[]`, checks or manual_criteria. `readiness_gaps` lists missing items. Stale files, new files, edited brief, changed scope/contract → re-prepare & re-pick.
+
+## Probed findings
+
+`rig_task_prepare` checks structure, not truth: a finding is `verified` because
+the parent says so. A probe lets it mean that something was executed.
+
+```json
+{"id": "truncates", "statement": "save() truncates on error", "status": "verified",
+ "evidence": [{"path": "src/save.py", "line": 42}],
+ "probe": {"argv": ["python3", "repro/truncate.py"], "cwd": ".", "expect_exit": 1}}
+```
+
+1. Run the probes. `rig task probe --file task.json --json` (MCP
+   `rig_task_probe`, parent-only) executes each probe's exact argv and compares
+   the exit status with `expect_exit` (default 0). For each probe that matches
+   it stores a receipt under `.rig/probes/` and returns the draft with
+   `probe_receipt` set on that finding. The CLI exits 1 if any probe failed.
+2. Prepare with the returned draft. `rig_task_prepare` still executes nothing;
+   it only checks each receipt.
+
+What a receipt binds: the probe (argv, cwd, expected exit), the observed exit
+status and the bytes of the finding's evidence files. If the probe is edited,
+the receipt is changed or removed, or an evidence file changes, preparation is
+refused as stale until the probe is run again. A preparation made while a
+receipt was fresh is also refused at launch once it is not.
+
+In the brief each finding reads `[verified, probed]`, `[verified, probe not
+run]`, `[verified]` or `[hypothesis - validate before relying on it]`, so the
+worker knows which claims were executed.
+
+Two readiness gaps follow from this:
+
+- `finding-unprobed`: a finding declares a probe that has not been run.
+- `hypothesis-unverified`: a decision's `based_on` names a finding that is
+  still a hypothesis.
+
+Limits:
+
+- Probes must be read-only. Rig runs them in the repository as the parent and
+  refuses a probe that changes one of the finding's evidence files; it does not
+  sandbox them. Projects configured for the container sandbox are refused.
+- A probe that fails leaves the finding exactly as written. Rig never upgrades
+  a hypothesis to verified; that remains the parent's judgment.
+- A probe has two minutes. `probe_receipt` is valid only on a `verified`
+  finding that declares the probe.
+- Receipts are local to the repository's `.rig/` directory and detect drift;
+  they are not signatures.
+- Drafts without these fields behave and fingerprint exactly as before.
 
 ## Using the preparation
 
@@ -77,7 +125,7 @@ Stale files (edited/new after preparation), edited brief, different scope/contra
 
 Check `readiness_gaps` in the output:
 
-- `draft-not-ready`, `change-missing`, `entrypoint-missing`, `decisions-missing`, `unknowns-missing`, `unknowns-open`, `acceptance-missing`
+- `draft-not-ready`, `change-missing`, `entrypoint-missing`, `decisions-missing`, `unknowns-missing`, `unknowns-open`, `acceptance-missing`, `finding-unprobed`, `hypothesis-unverified`
 
 Fill gaps, re-run `rig task prepare`, then `rig pick` with the new preparation.
 

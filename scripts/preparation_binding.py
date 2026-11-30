@@ -144,7 +144,19 @@ def _sources(root, draft):
     return sorted(rows, key=lambda row: (row["path"], row["role"]))
 
 
+def _probe_receipts(root, draft):
+    """A brief may say "probed" only while the receipt still matches the probe and the evidence bytes."""
+    import task_probe
+    for row in draft.get("findings", []):
+        if "probe_receipt" in row:
+            state, reason = task_probe.status(root, row)
+            if state != task_probe.FRESH:
+                raise PreparationError("preparation-stale", f"probe receipt is {state} ({reason}) for the finding "
+                                       f"'{row['statement'][:120]}'; run rig_task_probe again and " + REPREPARE)
+
+
 def _assemble(root, draft):
+    _probe_receipts(root, draft)
     unresolved = draft_gaps(root, draft)
     contract = contract_for(root, draft)
     brief = handoff.render(draft)
