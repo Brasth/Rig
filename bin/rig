@@ -1508,7 +1508,7 @@ cmd_job() {
     ui-evidence)
       python3 "$(py_script ui_evidence.py)" --repo "$(repo_root)" "$@"
       ;;
-    requirements|check|criterion|accept)
+    requirements|check|criterion|accept|measure)
       python3 "$(py_script verification.py)" --repo "$(repo_root)" "$sub" "$@"
       ;;
     start|finish|record|close|reconcile|recover-parent-write|break-glass-close|show|log|allow|deny|cancel|wait|message)

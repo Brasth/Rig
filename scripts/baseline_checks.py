@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Red-then-green baselines for acceptance contract checks.
+"""Baselines taken before admission: red-then-green checks and before-measurements.
 
 A check criterion may declare ``expect_fail_before``. Its check is then run once
 on the content about to be admitted, before the job is activated. Admission
@@ -125,7 +125,7 @@ def _execute(directory, work, files, check, timeout):
     return record
 
 
-def _host_only(root, folder=None):
+def host_only(root, folder=None):
     if os.environ.get("RIG_JOB_ID") or os.environ.get("RIG_JOB_DIR"):
         raise BaselineError("baseline checks are parent-only")
     import sandbox_provider
@@ -155,21 +155,24 @@ def prepare(repo, acceptance_contract, files, *, timeout=None):
         scope = evidence.normalize_files(root, files)
     except ValueError:
         return None
-    checks = wanted(contract)
-    if not checks:
+    import measurements
+    checks, measures = wanted(contract), measurements.wanted(contract)
+    if not checks and not measures:
         return None
-    _host_only(root)
+    host_only(root)
     # Removed by discard(); if a failed admission never reaches it, when this value is dropped.
     holder = tempfile.TemporaryDirectory(prefix="rig-baseline-", ignore_cleanup_errors=True)
     directory = Path(holder.name)
     limit = TIMEOUT_SECONDS if timeout is None else timeout
     try:
         records = {check_id: _execute(directory, root, scope, checks[check_id], limit) for check_id in sorted(checks)}
+        measured = {measure_id: measurements.sample(root, scope, measures[measure_id], timeout=limit)
+                    for measure_id in sorted(measures)}
     except BaseException:
         holder.cleanup()
         raise
     return {"contract_fingerprint": contracts.fingerprint(contract), "directory": directory,
-            "records": records, "holder": holder}
+            "records": records, "measures": measured, "holder": holder}
 
 
 def discard(prepared):
@@ -186,12 +189,13 @@ def bind(repo, job_dir, reservation, prepared=None, *, timeout=None):
     results (for example a contract carried by an existing reservation) each
     check is run here instead. A red record for this exact attempt is reused.
     """
+    import measurements
     contract = reservation.get("acceptance_contract")
-    checks = wanted(contract)
-    if not checks:
+    checks, measures = wanted(contract), measurements.wanted(contract)
+    if not checks and not measures:
         return []
     root, folder = evidence.repository(repo), Path(job_dir).resolve()
-    _host_only(root, folder)
+    host_only(root, folder)
     work = evidence.work_root(root, folder)
     binding = {key: reservation[key] for key in contracts.BINDING_KEYS}
     files = list(reservation.get("declared_files") or reservation.get("files") or [])
@@ -221,6 +225,18 @@ def bind(repo, job_dir, reservation, prepared=None, *, timeout=None):
         record["record_sha256"] = _digest(record)
         evidence.write_json(_path(folder, check_id), record)
         records.append(record)
+    for measure_id in sorted(measures):
+        measure = measures[measure_id]
+        if measurements.load(folder, binding, measure, "before") is not None:
+            continue
+        if usable:
+            record = prepared["measures"][measure_id]
+            if evidence.snapshot(work, files)["snapshot_id"] != record["snapshot_id"]:
+                raise BaselineError("scoped files changed between the baseline measurement and admission; "
+                                    f"start again: {measure_id}")
+        else:
+            record = measurements.sample(work, files, measure, timeout=timeout)
+        records.append(measurements.store(folder, binding, "before", record))
     return records
 
 

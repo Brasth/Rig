@@ -54,6 +54,15 @@ def _check(rng, ident):
     return check
 
 
+def measure(rng, ident):
+    metric = rng.choice([{"source": "wall_time_ms"}, {"source": "stdout_json", "key": _name(rng, "key")}])
+    kind = rng.choice(["ratio", "absolute"])
+    value = rng.choice([rng.randint(1, 100), round(rng.uniform(0.1, 50), 3)])
+    return {"id": ident, "argv": [sys.executable, "-c", "print(%d)" % rng.randint(0, 999)],
+            "cwd": rng.choice(DIRECTORIES), "runs": rng.randint(1, 30), "metric": metric,
+            "direction": rng.choice(["lower", "higher"]), "threshold": {"kind": kind, "value": value}}
+
+
 def contract(rng, files=FILES):
     """A valid schema-1 contract over ``files`` with both evidence types."""
     criteria, shared = [], []
@@ -62,7 +71,11 @@ def contract(rng, files=FILES):
                "description": "Criterion %d %s" % (index, _name(rng, "text")),
                "scope": rng.sample(list(files), rng.randint(1, len(files))),
                "verifier_role": "parent"}
-        if rng.random() < 0.65:
+        kind = rng.random()
+        if kind < 0.15:
+            row["evidence_type"] = "measurement"
+            row["measure"] = measure(rng, f"m{index}-" + _name(rng, "measure"))
+        elif kind < 0.7:
             row["evidence_type"] = "check"
             if shared and rng.random() < 0.3:
                 row["check"] = copy.deepcopy(rng.choice(shared))
@@ -107,6 +120,9 @@ def semantic_mutation(rng, value):
     options = ["description", "revision", "contract_id", "criterion_id", "scope", "evidence_type"]
     if _with_check(value):
         options += ["argv", "cwd", "check_id", "expect_fail_before"]
+    measured = [item for item in value["criteria"] if item["evidence_type"] == "measurement"]
+    if measured:
+        options += ["measure_runs", "measure_threshold", "measure_direction"]
     choice = rng.choice(options)
     if choice == "description":
         row["description"] += " changed"
@@ -123,18 +139,26 @@ def semantic_mutation(rng, value):
             row["scope"] = sorted(current | {rng.choice(spare)})
         else:
             row["scope"] = sorted(current)[1:]
+    elif choice.startswith("measure_"):
+        target = rng.choice(measured)["measure"]
+        if choice == "measure_runs":
+            target["runs"] = target["runs"] % 30 + 1
+        elif choice == "measure_threshold":
+            target["threshold"]["value"] += 1
+        else:
+            target["direction"] = "higher" if target["direction"] == "lower" else "lower"
     elif choice == "expect_fail_before":
         row = rng.choice(_with_check(value))
         if row.pop("expect_fail_before", None) is None:
             row["expect_fail_before"] = True
     elif choice == "evidence_type":
-        if row["evidence_type"] == "check":
-            del row["check"]
-            row.pop("expect_fail_before", None)
-            row.update(evidence_type="review_assertion", artifact_kind="review-note")
-        else:
+        if row["evidence_type"] == "review_assertion":
             del row["artifact_kind"]
             row.update(evidence_type="check", check=_check(rng, "fresh-check-id"))
+        else:
+            for key in ("check", "expect_fail_before", "measure"):
+                row.pop(key, None)
+            row.update(evidence_type="review_assertion", artifact_kind="review-note")
     else:
         target = rng.choice(_with_check(value))["check"]["id"]
         for other in _with_check(value):  # shared IDs must stay identical
@@ -170,9 +194,23 @@ def _check_field(key, bad):
     def apply(rng, value):
         row = _row(rng, value)
         row.pop("artifact_kind", None)
+        row.pop("measure", None)
         row["evidence_type"] = "check"
         row["check"] = {"id": "bad-check", "argv": [sys.executable], "cwd": ".", key: bad}
     return apply
+
+
+def _measure_field(key, bad):
+    def apply(rng, value):
+        value["criteria"].append({"id": "bad-measure", "description": "measured", "scope": [FILES[0]],
+                                  "evidence_type": "measurement", "verifier_role": "parent",
+                                  "measure": {**measure(rng, "bad-measure"), key: bad}})
+    return apply
+
+
+def _measure_with_red_flag(rng, value):
+    _measure_field("runs", 3)(rng, value)
+    value["criteria"][-1]["expect_fail_before"] = True
 
 
 def _expect_fail(bad):
@@ -256,10 +294,19 @@ INVALID = [
     ("verifier-unknown", _set("verifier_role", "worker")),
     ("verifier-list", _set("verifier_role", ["parent"])),
     ("verifier-independent", _set("verifier_role", "independent-review")),
-    ("evidence-unknown", _set("evidence_type", "measurement")),
+    ("evidence-unknown", _set("evidence_type", "benchmark")),
     ("evidence-list", _set("evidence_type", ["check"])),
     ("evidence-mapping", _set("evidence_type", {"kind": "check"})),
     ("check-and-artifact", _both_kinds),
+    ("measure-runs-zero", _measure_field("runs", 0)),
+    ("measure-runs-bool", _measure_field("runs", True)),
+    ("measure-source", _measure_field("metric", {"source": "cpu"})),
+    ("measure-key-missing", _measure_field("metric", {"source": "stdout_json"})),
+    ("measure-direction", _measure_field("direction", "faster")),
+    ("measure-ratio-zero", _measure_field("threshold", {"kind": "ratio", "value": 0})),
+    ("measure-value-nan", _measure_field("threshold", {"kind": "absolute", "value": float("nan")})),
+    ("measure-unknown-key", _measure_field("shell", True)),
+    ("measure-with-red-flag", _measure_with_red_flag),
     ("expect-fail-false", _expect_fail(False)),
     ("expect-fail-text", _expect_fail("true")),
     ("expect-fail-on-review", _expect_fail_on_review),

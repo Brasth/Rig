@@ -54,6 +54,7 @@ Fields (most optional):
 | `changes` | Intended change per declared writer file, new or existing; `execution_ready` requires one for every writer |
 | `reading_order` | Entrypoints and patterns; execution_ready requires every existing writer file listed here with reason |
 | `checks` | Tests/validations to run after work. A check may add `"expect_fail_before": true`, which makes admission run it first and refuse a check that already passes (see [red-then-green checks](acceptance-contracts.md#red-then-green-checks)); OR use `manual_criteria` for parent-review (recorded evidence required, no auto-approval) |
+| `measurements` | Optional. Exact commands whose number must improve: the `measure` fields of a [measurement criterion](acceptance-contracts.md#measurement-criteria) plus an optional `description`. Each becomes a measurement criterion and one line of the brief's Acceptance section |
 | `unknowns` | `[]` means none remain; omission means not stated; otherwise list the unresolved questions |
 | `remaining_work` | `"low"` \| `"medium"` \| `"high"` — work estimate after findings |
 

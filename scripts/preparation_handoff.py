@@ -177,7 +177,7 @@ def readiness(draft, *, ready, existing):
         gaps.append({"code": "unknowns-missing", "message": "State unknowns: [] once nothing remains unknown."})
     elif draft["unknowns"]:
         gaps.append({"code": "unknowns-open", "message": "Resolve the listed unknowns before low-effort execution."})
-    if not draft.get("checks") and not draft.get("manual_criteria"):
+    if not draft.get("checks") and not draft.get("manual_criteria") and not draft.get("measurements"):
         gaps.append({"code": "acceptance-missing", "message": "Supply exact checks or manual acceptance criteria."})
     return not gaps, gaps
 
@@ -189,6 +189,18 @@ def _location(row):
     if row.get("symbol"):
         text += f" ({row['symbol']})"
     return text
+
+
+def measurement_requirement(measure):
+    """One sentence stating what a measure must show, derived only from the contract fields."""
+    metric = measure["metric"]
+    what = "wall time in ms" if metric["source"] == "wall_time_ms" else f"'{metric['key']}'"
+    threshold, direction = measure["threshold"], measure["direction"]
+    if threshold["kind"] == "ratio":
+        need = f"at least {threshold['value']:g}x {direction} than before the work"
+    else:
+        need = f"at {'most' if direction == 'lower' else 'least'} {threshold['value']:g}"
+    return f"Median {what} over {measure['runs']} run(s) must be {need}."
 
 
 def render(draft):
@@ -222,11 +234,14 @@ def render(draft):
         out += [f"- Unknown: {item}" for item in draft["unknowns"]] or ["- Unknowns: none declared."]
     if draft.get("remaining_work"):
         out.append(f"- Parent estimate of remaining work: {draft['remaining_work']}")
-    if draft.get("checks") or draft.get("manual_criteria"):
+    if draft.get("checks") or draft.get("manual_criteria") or draft.get("measurements"):
         out += ["", "## Acceptance"]
         for check in draft.get("checks", []):
             out.append(f"- Required check {check['id']}: {shlex.join(check['argv'])}")
             out.append(f"  argv={json.dumps(check['argv'], ensure_ascii=False)} cwd={json.dumps(check['cwd'])}")
+        for measure in draft.get("measurements", []):
+            out.append(f"- Required measurement {measure['id']}: {shlex.join(measure['argv'])}")
+            out.append("  " + measurement_requirement(measure))
         out += [f"- Manual: {item}" for item in draft.get("manual_criteria", [])]
     out += ["", "## Escalation", ESCALATION]
     return "\n".join(out)
