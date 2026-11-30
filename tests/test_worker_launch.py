@@ -116,6 +116,32 @@ class WorkerLaunchTests(unittest.TestCase):
         self.assertEqual(result["contract_fingerprint"], observed[0]["contract_fingerprint"])
         self.assertEqual(observed[0]["attempt_id"], result["attempt_id"])
 
+    def _red_contract(self, expected):
+        argv = [sys.executable, "-c", f"import sys; sys.exit(0 if open('a.py').read() == {expected!r} else 4)"]
+        return {"schema_version": 1, "contract_id": "wrapper-red", "revision": 1,
+                "criteria": [{"id": "fixed", "description": "The work changes this check's outcome",
+                              "scope": ["a.py"], "evidence_type": "check", "verifier_role": "parent",
+                              "expect_fail_before": True, "check": {"id": "tests", "argv": argv}}]}
+
+    def test_expected_red_check_is_run_before_wrapper_spawn(self):
+        original = worker_launch._spawn_wrapper
+        observed = []
+        def spawn(*args, **kwargs):
+            observed.append(json.loads((self.repo / ".rig/jobs/job-a/baselines/tests.json").read_text()))
+            return original(*args, **kwargs)
+        with mock.patch.object(worker_launch, "_spawn_wrapper", side_effect=spawn):
+            result = self._launch(acceptance_contract=self._red_contract("fixed\n"))
+        self.assertEqual([(row["status"], row["exit_code"]) for row in observed], [("red", 4)])
+        self.assertEqual(observed[0]["attempt_id"], result["attempt_id"])
+
+    def test_check_that_already_passes_refuses_launch_and_releases_scope(self):
+        with mock.patch.object(worker_launch, "_spawn_wrapper") as spawn:
+            with self.assertRaisesRegex(worker_launch.LaunchError, "baseline check already passes: tests"):
+                self._launch(acceptance_contract=self._red_contract("a\n"))
+        spawn.assert_not_called()
+        self.assertEqual([row for row in admission._records(self.repo) if row.get("stage") != "released"], [])
+        self._launch(job="job-b")  # the same file is admissible again
+
     def test_bare_shell_workflow_launch_preserves_observed_initiator(self):
         import workflow_state as wf
         empty = {key: "" for key in ("RIG_OWNER_SESSION", "RIG_THREAD", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "GROK_SESSION_ID")}

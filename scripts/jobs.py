@@ -1795,7 +1795,7 @@ def format_show(job: dict, log_lines: int = 24) -> str:
         lines.append(f"snapshot_id  {snapshot['snapshot_id']}")
     except (OSError, ValueError):
         lines.append("snapshot_id  unavailable (declare a concrete file scope)")
-    for name in ("change-evidence.json", "acceptance-contract.json", "requirements.json", "verification.json", "checks", "criteria", "routing.json"):
+    for name in ("change-evidence.json", "acceptance-contract.json", "requirements.json", "verification.json", "baselines", "checks", "criteria", "routing.json"):
         if (job_dir / name).exists():
             lines.append(f"evidence  {job_dir / name}")
     claims = verification.worker_claims(job_dir)
@@ -2487,6 +2487,8 @@ def start_job(
     writer_ids = list(writer_job_ids or [])
     if writer_job_id and writer_job_id not in writer_ids:
         writer_ids = [writer_job_id, *writer_ids]
+    # Run outside the admission lock: a slow check must not block other admissions.
+    baseline = _baselines("prepare", repo, acceptance_contract, listed)
     with admission.transaction(repo):
         if preparation is not None:
             import preparation_binding
@@ -2531,6 +2533,7 @@ def start_job(
                             writer_providers=writer_providers, reservation=lease, resources=lease.get("resources"),
                             workflow_id=workflow_id, workflow_node_id=workflow_node_id,
                             workflow_spec_hash=workflow_spec_hash, workflow_attempt=workflow_attempt)
+            _baselines("bind", repo, job_dir, lease, baseline)
             context_evidence = context_packages.attach_to_job(repo, job_dir, context, lease)
             if context is not None:
                 context_packages.write_native_brief(repo, job_dir, (summary or "") + "\n\n" + context_packages.render(context), lease)
@@ -2560,6 +2563,8 @@ def start_job(
                     admission.release(repo, **credentials, rationale="native registration failed before activation",
                                       owner=owner, owner_session=owner_session, mode="launch_failed")
             raise
+        finally:
+            _baselines("discard", baseline)
     details = {**lease, **credentials, "job_id": job_id, "credentials_path": str(artifact)}
     if context_evidence is not None:
         details["context_package"] = context_packages.reference(context)
@@ -2569,6 +2574,15 @@ def start_job(
     if instructions:
         details["research_source_instructions"] = instructions
     return details if return_details else job_id
+
+
+def _baselines(step, *args):
+    """Expected-red contract checks: ``prepare`` before the admission lock, ``bind`` before activation."""
+    import baseline_checks
+    try:
+        return getattr(baseline_checks, step)(*args)
+    except ValueError as error:
+        raise SystemExit(f"rig job: {error}") from error
 
 
 def finish_job(

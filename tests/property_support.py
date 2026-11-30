@@ -69,6 +69,8 @@ def contract(rng, files=FILES):
             else:
                 row["check"] = _check(rng, f"k{index}-" + _name(rng, "check"))
                 shared.append(row["check"])
+            if rng.random() < 0.3:
+                row["expect_fail_before"] = True
         else:
             row["evidence_type"] = "review_assertion"
             row["artifact_kind"] = _name(rng, "kind")
@@ -104,7 +106,7 @@ def semantic_mutation(rng, value):
     row = rng.choice(value["criteria"])
     options = ["description", "revision", "contract_id", "criterion_id", "scope", "evidence_type"]
     if _with_check(value):
-        options += ["argv", "cwd", "check_id"]
+        options += ["argv", "cwd", "check_id", "expect_fail_before"]
     choice = rng.choice(options)
     if choice == "description":
         row["description"] += " changed"
@@ -121,9 +123,14 @@ def semantic_mutation(rng, value):
             row["scope"] = sorted(current | {rng.choice(spare)})
         else:
             row["scope"] = sorted(current)[1:]
+    elif choice == "expect_fail_before":
+        row = rng.choice(_with_check(value))
+        if row.pop("expect_fail_before", None) is None:
+            row["expect_fail_before"] = True
     elif choice == "evidence_type":
         if row["evidence_type"] == "check":
             del row["check"]
+            row.pop("expect_fail_before", None)
             row.update(evidence_type="review_assertion", artifact_kind="review-note")
         else:
             del row["artifact_kind"]
@@ -166,6 +173,21 @@ def _check_field(key, bad):
         row["evidence_type"] = "check"
         row["check"] = {"id": "bad-check", "argv": [sys.executable], "cwd": ".", key: bad}
     return apply
+
+
+def _expect_fail(bad):
+    def apply(rng, value):
+        _check_field("cwd", ".")(rng, value)
+        for row in value["criteria"]:
+            if row.get("check", {}).get("id") == "bad-check":
+                row["expect_fail_before"] = bad
+    return apply
+
+
+def _expect_fail_on_review(rng, value):
+    row = _row(rng, value)
+    row.pop("check", None)
+    row.update(evidence_type="review_assertion", artifact_kind="review-note", expect_fail_before=True)
 
 
 def _duplicate(rng, value):
@@ -238,6 +260,9 @@ INVALID = [
     ("evidence-list", _set("evidence_type", ["check"])),
     ("evidence-mapping", _set("evidence_type", {"kind": "check"})),
     ("check-and-artifact", _both_kinds),
+    ("expect-fail-false", _expect_fail(False)),
+    ("expect-fail-text", _expect_fail("true")),
+    ("expect-fail-on-review", _expect_fail_on_review),
     ("check-null", lambda rng, value: _row(rng, value).update(evidence_type="check", check=None, artifact_kind=None)),
     ("check-argv-empty", _check_field("argv", [])),
     ("check-argv-text", _check_field("argv", "python3 -c pass")),
@@ -263,9 +288,9 @@ INVALID = [
 ]
 
 
-def invalid_mutation(rng, value):
-    """Return (name, contract) broken in exactly one way."""
-    name, apply = rng.choice(INVALID)
+def invalid_mutation(rng, value, index):
+    """Return (name, contract) broken in exactly one way; cases cycle through every mutation."""
+    name, apply = INVALID[index % len(INVALID)]
     value = copy.deepcopy(value)
     if name in {"check-null", "artifact-kind-missing"}:
         row = _row(rng, value)

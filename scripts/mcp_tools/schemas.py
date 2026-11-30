@@ -103,6 +103,7 @@ ACCEPTANCE_CONTRACT_SCHEMA = {
                 "evidence_type": {"type": "string", "enum": ["check", "review_assertion"]},
                 "verifier_role": {"type": "string", "enum": ["parent", "independent-review"]},
                 "artifact_kind": {"type": "string"},
+                "expect_fail_before": {"type": "boolean", "enum": [True], "description": "Check criteria only. The check is run once on the admitted content before the job starts and must fail there; a check that already passes refuses admission."},
                 "check": {"type": "object", "additionalProperties": False, "properties": {
                     "id": {"type": "string"}, "argv": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "string"}},
                     "cwd": {"type": "string"}}, "required": ["id", "argv"]},

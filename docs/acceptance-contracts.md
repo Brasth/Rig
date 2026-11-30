@@ -129,6 +129,69 @@ stale, changed or failed required evidence cannot be omitted by choosing a subse
 of check IDs. Checks, assertions and acceptance serialize through the existing
 admission mutation guard and verification lock.
 
+## Red-then-green checks
+
+A check that passes after the work proves little if it also passed before. A
+check criterion may therefore add `"expect_fail_before": true`:
+
+```json
+{
+  "id": "save-tests",
+  "description": "The save regression test passes",
+  "scope": ["app.py", "tests/test_save.py"],
+  "evidence_type": "check",
+  "verifier_role": "parent",
+  "expect_fail_before": true,
+  "check": {"id": "save-tests", "argv": ["python3", "-m", "unittest", "tests.test_save"], "cwd": "."}
+}
+```
+
+`rig_job_start` and `rig_job_launch` then run that exact check once on the
+content about to be admitted, before the job is activated or any worker is
+started. The run is the baseline. It happens before the admission lock is
+taken, so a slow test suite does not block other admissions; the result is
+attached to the new attempt only if the scoped files are still unchanged, and
+otherwise admission is refused so you can start again.
+
+- **Red** (a nonzero exit other than 126 or 127, scoped files unchanged):
+  admission continues. The record is kept in the job's `baselines/` directory
+  with its exit code, output, content snapshot and contract binding.
+- **Already passing** (exit 0): admission is refused with
+  `baseline check already passes: <check id>`. Nothing is reserved. Declare a
+  check that fails before the change, or remove the option.
+- **Inconclusive** (the command could not start, exit 126 or 127, it ran longer
+  than ten minutes, or it changed a scoped file): admission is refused, because
+  a command that never ran is not a failing test.
+
+Acceptance and `verification.assessment(refresh=True)` both require the red
+baseline for this attempt and contract in addition to the passing post-work
+check. A missing or changed baseline record or output blocks acceptance and
+downgrades an earlier one. The accepted criterion outcome carries
+`baseline: "red"` with the baseline exit code and snapshot. A baseline is never
+a check result and cannot satisfy `rig_job_check`.
+
+Limits:
+
+- The check must be runnable before the work. If the failing test does not
+  exist yet, the parent or an earlier accepted workflow stage adds it first; a
+  worker cannot be asked to write the test that proves its own baseline.
+- The option is valid only on `check` criteria with `verifier_role: "parent"`,
+  and only as `true`. It is part of the fingerprint; contracts without it keep
+  their existing fingerprints.
+- When criteria share a check ID, one baseline is run if any of them sets the
+  option.
+- A workflow node's baseline runs when that node is admitted, not when the
+  workflow is created.
+- Every fresh attempt runs its own baseline, including a continuation of
+  earlier work. If the earlier attempt already made the check pass, the new
+  attempt is refused; drop the option from that attempt's contract.
+- Jobs that run in the container sandbox are refused for now, because the
+  baseline would have to run in a container that does not exist before
+  activation.
+- A red baseline can be red for the wrong reason, such as a flaky test. Read the
+  preserved output before relying on it. Like fingerprints, the record detects
+  drift; it is not a signature.
+
 ## Independent review and existing protection
 
 `verifier_role: "independent-review"` is supported only in a **separately admitted

@@ -63,6 +63,8 @@ def contract_for(repo, draft):
         rows.append({"id": check["id"], "description": check["description"],
                      "scope": draft["files"], "evidence_type": "check", "verifier_role": "parent",
                      "check": {key: check[key] for key in ("id", "argv", "cwd")}})
+        if check.get("expect_fail_before"):
+            rows[-1]["expect_fail_before"] = True
     for index, description in enumerate(draft["manual_criteria"], 1):
         identifier = f"manual-{index}"
         while identifier in {item["id"] for item in rows}:

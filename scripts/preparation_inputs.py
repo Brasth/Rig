@@ -21,7 +21,8 @@ INPUT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["t
             "additionalProperties": False, "required": ["id", "argv"], "properties": {
                 "id": {"type": "string"}, "argv": {"type": "array", "minItems": 1,
                     "maxItems": 128, "items": {"type": "string"}},
-                "cwd": {"type": "string"}, "description": {"type": "string"}}}},
+                "cwd": {"type": "string"}, "description": {"type": "string"},
+                "expect_fail_before": {"type": "boolean", "enum": [True]}}}},
         "recipe": {"enum": ["bugfix", "research-implement", "ui-validation"]},
         "research_sources": {"type": "array", "maxItems": 100, "items": {"type": "string"}},
         # Optional structured handoff; omission and an explicit [] are different facts.
@@ -79,7 +80,9 @@ def normalize(repo, value):
         raise ValueError("checks must contain at most 32 exact commands")
     checks, ids = [], set()
     for row in raw:
-        context._object(row, {"id", "argv", "cwd", "description"}, "check", {"id", "argv"})
+        context._object(row, {"id", "argv", "cwd", "description", "expect_fail_before"}, "check", {"id", "argv"})
+        if "expect_fail_before" in row and row["expect_fail_before"] is not True:
+            raise ValueError("expect_fail_before must be true when present")
         identifier = contracts.name(row["id"], "check ID")
         context._scan(identifier, "check ID")
         if identifier in ids:
@@ -93,6 +96,8 @@ def normalize(repo, value):
         checks.append({"id": identifier, "argv": argv,
                        "cwd": change_evidence.normalize_cwd(root, row.get("cwd")),
                        "description": text(row.get("description", "Check " + identifier), "check description")})
+        if "expect_fail_before" in row:
+            checks[-1]["expect_fail_before"] = True  # omitted when absent: older preparations keep their fingerprints
     out["checks"] = checks
     refs = value.get("references", [])
     if not isinstance(refs, list) or len(refs) > context.MAX_FILES:
