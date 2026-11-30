@@ -171,7 +171,9 @@ class MeasurementCriteria(NativeHarness):
         self.assertTrue(run("lower", "ratio", 0.5, [10, 10, 10], [15, 15, 15])["passed"])  # a regression bound
         zero = run("lower", "ratio", 100, [10, 10, 10], [0, 0, 0])
         self.assertEqual((zero["passed"], zero["achieved"]), (True, "unbounded"))
-        self.assertFalse(run("lower", "ratio", 1, [0, 0, 0], [0, 0, 0])["passed"])
+        unchanged = run("lower", "ratio", 1, [0, 0, 0], [0, 0, 0])  # no quotient exists; unchanged is ratio 1
+        self.assertEqual((unchanged["passed"], unchanged["achieved"]), (True, 1.0))
+        self.assertFalse(run("lower", "ratio", 2, [0, 0, 0], [0, 0, 0])["passed"])
         self.assertFalse(run("lower", "ratio", 2, [10, 10, 10], [5, 5, 5])["noisy"])
         self.assertTrue(run("higher", "ratio", 1, [5, 6, 7], [6, 8, 9])["noisy"])
         json.dumps(zero, allow_nan=False)

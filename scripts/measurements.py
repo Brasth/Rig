@@ -34,6 +34,11 @@ class MeasurementError(ValueError):
     pass
 
 
+def _significant(value):
+    """Twelve significant digits: removes float noise without depending on the unit of the value."""
+    return float(f"{value:.12g}")
+
+
 def wanted(contract):
     """Measure ID to measure for every measurement criterion of a contract."""
     return {row["measure"]["id"]: row["measure"] for row in (contract or {}).get("criteria", [])
@@ -95,12 +100,12 @@ def sample(work, files, measure, *, timeout=None):
             detail = _tail(completed.stderr) or _tail(completed.stdout)
             raise MeasurementError(f"{label} exited {completed.returncode}" + (f": {detail}" if detail else ""))
         try:
-            samples.append(round(_value(measure, completed, elapsed_ms), 6))
+            samples.append(_significant(_value(measure, completed, elapsed_ms)))
         except MeasurementError as error:
             raise MeasurementError(f"{label}: {error}") from error
     if evidence.snapshot(work, files)["snapshot_id"] != before:
         raise MeasurementError(f"measurement {measure['id']} changed the scoped files")
-    record.update(samples=samples, median=round(statistics.median(samples), 6), min=min(samples),
+    record.update(samples=samples, median=_significant(statistics.median(samples)), min=min(samples),
                   max=max(samples), snapshot_id=before, ended_at=evidence.now())
     return record
 
@@ -114,10 +119,14 @@ def evaluate(measure, before, after):
         achieved = new
     else:
         better, worse = (old, new) if lower else (new, old)  # ratio is "how many times better"
-        if worse > 0:
+        if better == worse:
+            achieved = 1.0  # unchanged, including at zero, where no quotient exists
+        elif worse > 0:
             achieved = better / worse if better >= 0 else None
         else:
             achieved = math.inf if better > 0 else None
+    if achieved is not None and math.isfinite(achieved):
+        achieved = _significant(achieved)  # the verdict is decided on the value that is reported
 
     def meets(bound):
         if achieved is None:
@@ -132,8 +141,6 @@ def evaluate(measure, before, after):
     noisy = after["max"] >= before["min"] if lower else after["min"] <= before["max"]
     if achieved is not None and math.isinf(achieved):
         achieved = "unbounded"  # JSON has no infinity; the worse side measured zero
-    elif achieved is not None:
-        achieved = round(achieved, 6)
     result = {"passed": bool(passed), "achieved": achieved, "required": threshold["value"],
               "kind": threshold["kind"], "direction": measure["direction"], "noisy": bool(noisy),
               "before_median": old, "after_median": new}

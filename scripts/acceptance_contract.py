@@ -121,7 +121,17 @@ def normalize(repo, value, files, *, independent_review=False):
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_CRITERIA:
         raise ContractError(f"contract requires 1 to {MAX_CRITERIA} criteria")
     allowed_scope = set(evidence.normalize_files(repo, files))
+    root = evidence.repository(repo)
     criteria, ids, checks, measures = [], set(), {}, set()
+    scope_paths, checked_subjects, directories = {}, set(), {}
+
+    def directory(cwd):
+        if cwd is not None and not isinstance(cwd, str):
+            return evidence.normalize_cwd(repo, cwd)  # unhashable or path-like: validated every time
+        if cwd not in directories:
+            directories[cwd] = evidence.normalize_cwd(repo, cwd)
+        return directories[cwd]
+
     for row in rows:
         common = {"id", "description", "scope", "evidence_type", "verifier_role"}
         _keys(row, common | {"check", "artifact_kind", "expect_fail_before", "measure"}, common, "criterion")
@@ -134,9 +144,16 @@ def normalize(repo, value, files, *, independent_review=False):
                 or any(not isinstance(p, str) or Path(p).is_absolute() or ".." in Path(p).parts
                        or Path(p).parts[:1] in {('.rig',), ('.git',)} for p in raw_scope)):
             raise ContractError("criterion scope requires bounded repo-relative source paths")
-        scope = evidence.normalize_files(repo, raw_scope)
-        root = evidence.repository(repo)
+        # Criteria usually name the same few files. Each distinct path is validated once per
+        # call, in the original order, so the first error raised is unchanged. Nothing is
+        # kept across calls: the next normalize sees the filesystem as it then is.
+        for path in raw_scope:
+            if path not in scope_paths:
+                scope_paths[path] = evidence.normalize_files(repo, [path])[0]
+        scope = sorted({scope_paths[path] for path in raw_scope})
         for subject in scope:
+            if subject in checked_subjects:
+                continue
             if Path(subject).parts[0].casefold() in {".rig", ".git"}:
                 raise ContractError("criterion scope cannot include repository control files")
             try:
@@ -146,6 +163,7 @@ def normalize(repo, value, files, *, independent_review=False):
                 raise ContractError("criterion scope target must stay inside the repository") from error
             if not target.parts or target.parts[0].casefold() in {".rig", ".git"} or resolved.is_dir():
                 raise ContractError("criterion scope target cannot be a control file or directory")
+            checked_subjects.add(subject)
         if not set(scope) <= allowed_scope:
             raise ContractError("criterion scope exceeds admitted files")
         verifier = row["verifier_role"]
@@ -161,7 +179,7 @@ def normalize(repo, value, files, *, independent_review=False):
             check = row.get("check")
             _keys(check, {"id", "argv", "cwd"}, {"id", "argv"}, "criterion check")
             check = {"id": name(check["id"], "check ID"), "argv": _argv(check["argv"], "criterion check"),
-                     "cwd": evidence.normalize_cwd(repo, check.get("cwd"))}
+                     "cwd": directory(check.get("cwd"))}
             if check["id"] in checks and checks[check["id"]] != check:
                 raise ContractError("shared check IDs must have identical argv and cwd")
             checks[check["id"]] = check

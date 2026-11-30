@@ -272,6 +272,13 @@ Rules worth knowing:
 - The statistic is the median. The outcome sets `noisy: true` when the before
   and after sample ranges overlap, meaning a single run could not tell the two
   states apart. A noisy pass is still a pass; read it before accepting.
+- Samples and medians are kept to twelve significant digits, so a ratio does
+  not depend on the unit the command reports in. The verdict is decided on the
+  value that is reported.
+- An unchanged value has ratio 1, including at zero. A count that is zero before
+  and after therefore passes a regression bound and fails any ratio above 1.
+  When the worse side is zero and the better side is not, the ratio is reported
+  as `unbounded` and passes.
 - The latest after-measurement is the evidence. A failed re-measurement replaces
   an earlier pass.
 - Editing a scoped file after measuring makes the measurement stale, exactly as
