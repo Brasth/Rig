@@ -175,6 +175,67 @@ class RedThenGreen(NativeHarness):
         self.assertFalse(made[0]["directory"].exists())
         self.assertTrue((self.repo / ".rig/jobs/writer/baselines/tests.stdout.log").is_file())
 
+    def test_refusals_are_logged_because_they_leave_no_job_behind(self):
+        self.assertEqual(baseline_checks.refusals(self.repo), {"total": 0, "by_kind": {}, "recent": []})
+        (self.repo / "subject.txt").write_text("after\n")
+        self.refused(self.red_contract(), "already passes", name="passes")
+        (self.repo / "subject.txt").write_text("before\n")
+        self.refused(self.red_contract([str(self.repo / "no-such-program")]), "inconclusive", name="missing")
+        original = baseline_checks.prepare
+        def prepare(*args, **kwargs):
+            prepared = original(*args, **kwargs)
+            (self.repo / "subject.txt").write_text("edited meanwhile\n")
+            return prepared
+        with patch.object(baseline_checks, "prepare", side_effect=prepare):
+            self.refused(self.red_contract(), "scoped files changed", name="changed")
+        (self.repo / "subject.txt").write_text("before\n")
+        self.start(name="admitted", acceptance_contract=self.red_contract())  # an admitted job logs nothing
+        log = baseline_checks.refusals(self.repo)
+        self.assertEqual(log["total"], 3)
+        self.assertEqual(log["by_kind"], {"already_passes": 1, "content_changed": 1, "inconclusive": 1})
+        first, second, third = log["recent"]
+        self.assertEqual((first["kind"], first["subject"], first["exit_code"], first["stage"]),
+                         ("already_passes", "tests", 0, "before-admission"))
+        self.assertEqual((second["kind"], second["subject"]), ("inconclusive", "tests"))
+        self.assertEqual((third["kind"], third["stage"]), ("content_changed", "admission"))
+        self.assertEqual(first["contract_id"], "red-green")
+        self.assertRegex(first["contract_fingerprint"], "^[a-f0-9]{64}$")
+        self.assertFalse((self.repo / ".rig/jobs/passes").exists())  # nothing else records the refusal
+        self.assertEqual(baseline_checks.refusals(self.repo, limit=1)["recent"], [third])
+
+    def test_refusal_log_is_bounded_tolerant_and_never_blocks_admission(self):
+        path = self.repo / ".rig" / baseline_checks.REFUSAL_LOG
+        (self.repo / "subject.txt").write_text("after\n")
+        with patch.object(baseline_checks, "MAX_REFUSAL_LOG_BYTES", 600):
+            for index in range(8):
+                self.refused(self.red_contract(), "already passes", name=f"again-{index}")
+        kept = baseline_checks.refusals(self.repo)["total"]
+        self.assertTrue(1 <= kept < 8, kept)
+        path.write_text(path.read_text() + "not json\n[1, 2]\n")
+        self.assertEqual(baseline_checks.refusals(self.repo)["total"], kept)
+        with patch.object(baseline_checks, "_log_refusal", wraps=baseline_checks._log_refusal) as logged, \
+                patch("pathlib.Path.open", side_effect=OSError("disk full")):
+            error = baseline_checks.BaselineError("x", kind="already_passes", subject="tests", exit_code=0)
+            baseline_checks._log_refusal(self.repo, None, "before-admission", error)  # swallowed
+        self.assertEqual(logged.call_count, 1)
+        child = baseline_checks.BaselineError("baseline checks are parent-only", kind="parent_only")
+        baseline_checks._log_refusal(self.repo, None, "admission", child)
+        self.assertEqual(baseline_checks.refusals(self.repo)["total"], kept)
+
+    def test_refusals_command_prints_counts(self):
+        import contextlib
+        import io
+        (self.repo / "subject.txt").write_text("after\n")
+        self.refused(self.red_contract(), "already passes")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(baseline_checks.main(["--repo", str(self.repo)]), 0)
+        self.assertIn("1 refused admission(s): 1 already_passes", output.getvalue())
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            baseline_checks.main(["--repo", str(self.repo), "--json"])
+        self.assertEqual(json.loads(output.getvalue())["by_kind"], {"already_passes": 1})
+
     def test_contract_without_the_field_runs_nothing(self):
         self.begin()
         self.assertFalse((self.folder / "baselines").exists())

@@ -133,6 +133,13 @@ class MeasurementCriteria(NativeHarness):
             with self.subTest(name):
                 self.refused(self.measured({"argv": argv}), pattern, name=name)
 
+    def test_unusable_baseline_measurement_is_logged_as_a_refusal(self):
+        import baseline_checks
+        self.refused(self.measured({"argv": [sys.executable, "-c", "raise SystemExit(5)"]}), "exited 5")
+        log = baseline_checks.refusals(self.repo)
+        self.assertEqual(log["by_kind"], {"measurement_unusable": 1})
+        self.assertEqual((log["recent"][0]["subject"], log["recent"][0]["contract_id"]), ("size", "measured"))
+
     def test_measure_timeout_refuses_admission(self):
         slow = [sys.executable, "-c", "import time; time.sleep(30)"]
         with patch.object(measurements, "TIMEOUT_SECONDS", 0.3), \

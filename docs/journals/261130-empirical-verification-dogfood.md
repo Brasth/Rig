@@ -127,6 +127,7 @@ that test file as a check carrying `expect_fail_before`.
 - Any effect on worker quality, time or tokens. No worker ran.
 - Independent review and final verification inside the new recipes.
 - The preparation pilot in `docs/preparation-pilot.md` remains not run.
-- How often red-then-green refuses a contract. A refusal now happens before any
-  reservation or job directory exists, so nothing records it; counting refusals
-  would need a small log and was not built.
+- How often red-then-green refuses a contract in practice. A refusal happens
+  before any reservation or job directory exists; `.rig/baseline-refusals.jsonl`
+  (`rig job refusals`) was added afterwards to record each one, but it has no
+  real usage behind it yet.

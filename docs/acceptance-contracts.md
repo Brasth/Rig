@@ -193,6 +193,29 @@ Limits:
   preserved output before relying on it. Like fingerprints, the record detects
   drift; it is not a signature.
 
+### Refused admissions are logged
+
+A refused baseline leaves no reservation and no job directory, so the refusal is
+appended to `.rig/baseline-refusals.jsonl`: when it happened, the kind
+(`already_passes`, `inconclusive`, `content_changed`, `measurement_unusable`,
+`sandbox_unsupported` or `sandbox_error`), the check or measure ID, the message,
+the exit code where there is one, and the contract's ID and fingerprint.
+
+```bash
+rig job refusals
+```
+
+```bash
+rig job refusals --json --limit 50
+```
+
+The command is read-only and prints the total, a count per kind and the most
+recent entries. The count of `already_passes` is the number of contracts whose
+check would have been accepted without proving anything. The log is local,
+keeps the newer half once it passes 512 KiB, and is best effort: a problem
+writing it never changes the outcome of an admission. It records refusals only;
+an admitted job is described by its own `baselines/` and `measurements/`.
+
 ## Measurement criteria
 
 A goal such as "make this faster" or "delete code" is accepted on an observed

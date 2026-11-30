@@ -1508,6 +1508,9 @@ cmd_job() {
     ui-evidence)
       python3 "$(py_script ui_evidence.py)" --repo "$(repo_root)" "$@"
       ;;
+    refusals)
+      python3 "$(py_script baseline_checks.py)" --repo "$(repo_root)" "$@"
+      ;;
     requirements|check|criterion|accept|measure)
       python3 "$(py_script verification.py)" --repo "$(repo_root)" "$sub" "$@"
       ;;

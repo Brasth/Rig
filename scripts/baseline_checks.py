@@ -35,8 +35,16 @@ INCONCLUSIVE_EXIT_CODES = (126, 127)
 REQUIRED = "red"
 
 
+REFUSAL_LOG = "baseline-refusals.jsonl"
+MAX_REFUSAL_LOG_BYTES = 512 * 1024
+
+
 class BaselineError(ValueError):
-    pass
+    """A refusal. ``kind`` and ``subject`` (a check or measure ID) feed the refusal log."""
+
+    def __init__(self, message, *, kind="refused", subject="", exit_code=None):
+        super().__init__(message)
+        self.kind, self.subject, self.exit_code = kind, subject, exit_code
 
 
 def wanted(contract):
@@ -121,22 +129,74 @@ def _execute(directory, work, files, check, timeout):
     record["status"] = "inconclusive" if record["reason"] else "passed" if code == 0 else REQUIRED
     record["elapsed_s"] = round(time.monotonic() - started, 3)
     if record["status"] != REQUIRED:
-        raise BaselineError(_refusal(check["id"], record))
+        raise BaselineError(_refusal(check["id"], record), subject=check["id"], exit_code=record["exit_code"],
+                            kind="already_passes" if record["status"] == "passed" else "inconclusive")
     return record
+
+
+def _sample(work, files, measure, timeout):
+    import measurements
+    try:
+        return measurements.sample(work, files, measure, timeout=timeout)
+    except measurements.MeasurementError as error:
+        raise BaselineError(str(error), kind="measurement_unusable", subject=measure["id"]) from error
+
+
+def _log_refusal(root, contract, stage, error):
+    """Append one line per refused admission. A refusal leaves no job behind, so this is its only trace.
+
+    Best effort: a logging problem must never change the outcome of an admission.
+    """
+    if error.kind == "parent_only":
+        return
+    try:
+        row = {"version": 1, "at": evidence.now(), "stage": stage, "kind": error.kind, "subject": error.subject,
+               "message": str(error)[:400], "contract_id": (contract or {}).get("contract_id", ""),
+               "contract_fingerprint": contracts.fingerprint(contract) if contract else ""}
+        if error.exit_code is not None:
+            row["exit_code"] = error.exit_code
+        path = root / ".rig" / REFUSAL_LOG
+        if path.is_symlink() or not path.parent.is_dir():
+            return
+        if path.exists() and path.stat().st_size > MAX_REFUSAL_LOG_BYTES:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            path.write_text("\n".join(lines[len(lines) // 2:]) + "\n", encoding="utf-8")  # keep the newer half
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(row, sort_keys=True, ensure_ascii=True) + "\n")
+    except (OSError, ValueError):
+        pass
+
+
+def refusals(repo, *, limit=200):
+    """Read-only: the most recent refused admissions and how many of each kind the log holds."""
+    path = evidence.repository(repo) / ".rig" / REFUSAL_LOG
+    rows = []
+    if path.is_file() and not path.is_symlink():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("version") == 1:
+                rows.append(row)
+    counts = {}
+    for row in rows:
+        counts[row.get("kind", "refused")] = counts.get(row.get("kind", "refused"), 0) + 1
+    return {"total": len(rows), "by_kind": dict(sorted(counts.items())), "recent": rows[-limit:] if limit else []}
 
 
 def host_only(root, folder=None):
     if os.environ.get("RIG_JOB_ID") or os.environ.get("RIG_JOB_DIR"):
-        raise BaselineError("baseline checks are parent-only")
+        raise BaselineError("baseline checks are parent-only", kind="parent_only")
     import sandbox_provider
     try:
         provider = sandbox_provider.provider_for(root, folder).name
     except sandbox_provider.SandboxError as error:
-        raise BaselineError(f"cannot choose where to run baseline checks: {error}") from error
+        raise BaselineError(f"cannot choose where to run baseline checks: {error}", kind="sandbox_error") from error
     if provider != "host":
         # A check must run where the job runs, and that container does not exist before activation.
         raise BaselineError("expect_fail_before is not supported with the container sandbox yet; "
-                            "remove it from the contract or run this job on the host")
+                            "remove it from the contract or run this job on the host", kind="sandbox_unsupported")
 
 
 def prepare(repo, acceptance_contract, files, *, timeout=None):
@@ -159,17 +219,22 @@ def prepare(repo, acceptance_contract, files, *, timeout=None):
     checks, measures = wanted(contract), measurements.wanted(contract)
     if not checks and not measures:
         return None
-    host_only(root)
+    try:
+        host_only(root)
+    except BaselineError as error:
+        _log_refusal(root, contract, "before-admission", error)
+        raise
     # Removed by discard(); if a failed admission never reaches it, when this value is dropped.
     holder = tempfile.TemporaryDirectory(prefix="rig-baseline-", ignore_cleanup_errors=True)
     directory = Path(holder.name)
     limit = TIMEOUT_SECONDS if timeout is None else timeout
     try:
         records = {check_id: _execute(directory, root, scope, checks[check_id], limit) for check_id in sorted(checks)}
-        measured = {measure_id: measurements.sample(root, scope, measures[measure_id], timeout=limit)
-                    for measure_id in sorted(measures)}
-    except BaseException:
+        measured = {measure_id: _sample(root, scope, measures[measure_id], limit) for measure_id in sorted(measures)}
+    except BaseException as error:
         holder.cleanup()
+        if isinstance(error, BaselineError):
+            _log_refusal(root, contract, "before-admission", error)
         raise
     return {"contract_fingerprint": contracts.fingerprint(contract), "directory": directory,
             "records": records, "measures": measured, "holder": holder}
@@ -182,6 +247,15 @@ def discard(prepared):
 
 
 def bind(repo, job_dir, reservation, prepared=None, *, timeout=None):
+    """``_bind``, with any refusal recorded in the refusal log before it propagates."""
+    try:
+        return _bind(repo, job_dir, reservation, prepared, timeout=timeout)
+    except BaselineError as error:
+        _log_refusal(evidence.repository(repo), reservation.get("acceptance_contract"), "admission", error)
+        raise
+
+
+def _bind(repo, job_dir, reservation, prepared=None, *, timeout=None):
     """Attach red baselines to a freshly admitted attempt, inside the caller's rollback.
 
     The prepared results are accepted only for the same contract and only if the
@@ -212,7 +286,7 @@ def bind(repo, job_dir, reservation, prepared=None, *, timeout=None):
             record = dict(prepared["records"][check_id])
             if evidence.snapshot(work, files)["snapshot_id"] != record["before_snapshot_id"]:
                 raise BaselineError("scoped files changed between the baseline check and admission; "
-                                    f"start again: {check_id}")
+                                    f"start again: {check_id}", kind="content_changed", subject=check_id)
             directory.mkdir(exist_ok=True)
             for kind in ("stdout", "stderr"):
                 name = f"{check_id}.{kind}.log"
@@ -233,9 +307,9 @@ def bind(repo, job_dir, reservation, prepared=None, *, timeout=None):
             record = prepared["measures"][measure_id]
             if evidence.snapshot(work, files)["snapshot_id"] != record["snapshot_id"]:
                 raise BaselineError("scoped files changed between the baseline measurement and admission; "
-                                    f"start again: {measure_id}")
+                                    f"start again: {measure_id}", kind="content_changed", subject=measure_id)
         else:
-            record = measurements.sample(work, files, measure, timeout=timeout)
+            record = _sample(work, files, measure, timeout)
         records.append(measurements.store(folder, binding, "before", record))
     return records
 
@@ -273,3 +347,28 @@ def summary(folder, contract):
         result[check_id] = {"status": record.get("status") or "missing", "exit_code": record.get("exit_code"),
                             "snapshot_id": record.get("before_snapshot_id") or "", "reason": record.get("reason") or ""}
     return result
+
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description="List admissions refused by a baseline check or measurement. Read-only.")
+    parser.add_argument("--repo", default=".")
+    parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        result = refusals(args.repo, limit=max(0, args.limit))
+    except ValueError as error:
+        parser.exit(2, f"rig job refusals: {error}\n")
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    print(f"{result['total']} refused admission(s)"
+          + ("" if not result["by_kind"] else ": " + ", ".join(f"{count} {kind}" for kind, count in result["by_kind"].items())))
+    for row in result["recent"]:
+        print(f"{row.get('at', '')}  {row.get('kind', ''):<20} {row.get('subject', '')}  {row.get('message', '')}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
