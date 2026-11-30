@@ -1795,7 +1795,7 @@ def format_show(job: dict, log_lines: int = 24) -> str:
         lines.append(f"snapshot_id  {snapshot['snapshot_id']}")
     except (OSError, ValueError):
         lines.append("snapshot_id  unavailable (declare a concrete file scope)")
-    for name in ("change-evidence.json", "acceptance-contract.json", "requirements.json", "verification.json", "baselines", "checks", "criteria", "routing.json"):
+    for name in ("change-evidence.json", "acceptance-contract.json", "requirements.json", "verification.json", "baselines", "measurements", "checks", "criteria", "routing.json"):
         if (job_dir / name).exists():
             lines.append(f"evidence  {job_dir / name}")
     claims = verification.worker_claims(job_dir)

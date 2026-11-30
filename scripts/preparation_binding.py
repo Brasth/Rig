@@ -50,9 +50,9 @@ def draft_gaps(repo, draft):
         gaps.append("Project must be initialized and enabled before context preview or admission.")
     if not draft["files"]:
         gaps.append("Parent must select concrete writer files.")
-    if not draft["checks"] and not draft["manual_criteria"]:
+    if not draft["checks"] and not draft["manual_criteria"] and not draft.get("measurements"):
         gaps.append("Parent must supply exact checks or explicit manual acceptance criteria.")
-    if draft["recipe"] == "research-implement" and not draft["research_sources"]:
+    if draft["recipe"] in inputs.RESEARCH_RECIPES and not draft["research_sources"]:
         gaps.append("Parent must supply existing, disjoint research_sources for this recipe.")
     return gaps
 
@@ -65,6 +65,13 @@ def contract_for(repo, draft):
                      "check": {key: check[key] for key in ("id", "argv", "cwd")}})
         if check.get("expect_fail_before"):
             rows[-1]["expect_fail_before"] = True
+    for measure in draft.get("measurements", []):
+        identifier = measure["id"]
+        while identifier in {item["id"] for item in rows}:
+            identifier = "measure-" + identifier
+        rows.append({"id": identifier, "description": measure["description"], "scope": draft["files"],
+                     "evidence_type": "measurement", "verifier_role": "parent",
+                     "measure": {key: item for key, item in measure.items() if key != "description"}})
     for index, description in enumerate(draft["manual_criteria"], 1):
         identifier = f"manual-{index}"
         while identifier in {item["id"] for item in rows}:
@@ -137,7 +144,19 @@ def _sources(root, draft):
     return sorted(rows, key=lambda row: (row["path"], row["role"]))
 
 
+def _probe_receipts(root, draft):
+    """A brief may say "probed" only while the receipt still matches the probe and the evidence bytes."""
+    import task_probe
+    for row in draft.get("findings", []):
+        if "probe_receipt" in row:
+            state, reason = task_probe.status(root, row)
+            if state != task_probe.FRESH:
+                raise PreparationError("preparation-stale", f"probe receipt is {state} ({reason}) for the finding "
+                                       f"'{row['statement'][:120]}'; run rig_task_probe again and " + REPREPARE)
+
+
 def _assemble(root, draft):
+    _probe_receipts(root, draft)
     unresolved = draft_gaps(root, draft)
     contract = contract_for(root, draft)
     brief = handoff.render(draft)

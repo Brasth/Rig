@@ -72,7 +72,8 @@ user account.
 
 1. Start or launch with the complete contract, then do the admitted work
 2. Confirm execution stopped through the existing authenticated finish flow
-3. Run every `rig_job_check` using its exact declared ID, argv and cwd
+3. Run every `rig_job_check` using its exact declared ID, argv and cwd, and
+   `rig_job_measure` for every measurement criterion
 4. Record each deliberate review assertion with `rig_job_criterion`
 5. Inspect `rig_job_show`, then call the existing `rig_job_accept` against the
    current content snapshot and explain the outcome
@@ -191,6 +192,131 @@ Limits:
 - A red baseline can be red for the wrong reason, such as a flaky test. Read the
   preserved output before relying on it. Like fingerprints, the record detects
   drift; it is not a signature.
+
+### Refused admissions are logged
+
+A refused baseline leaves no reservation and no job directory, so the refusal is
+appended to `.rig/baseline-refusals.jsonl`: when it happened, the kind
+(`already_passes`, `inconclusive`, `content_changed`, `measurement_unusable`,
+`sandbox_unsupported` or `sandbox_error`), the check or measure ID, the message,
+the exit code where there is one, and the contract's ID and fingerprint.
+
+```bash
+rig job refusals
+```
+
+```bash
+rig job refusals --json --limit 50
+```
+
+The command is read-only and prints the total, a count per kind and the most
+recent entries. The count of `already_passes` is the number of contracts whose
+check would have been accepted without proving anything. The log is local,
+keeps the newer half once it passes 512 KiB, and is best effort: a problem
+writing it never changes the outcome of an admission. It records refusals only;
+an admitted job is described by its own `baselines/` and `measurements/`.
+
+## Measurement criteria
+
+A goal such as "make this faster" or "delete code" is accepted on an observed
+before/after difference. A criterion with `evidence_type: "measurement"`
+declares an exact command that yields one number per run:
+
+```json
+{
+  "id": "import-speed",
+  "description": "Cold import is at least three times faster",
+  "scope": ["src/loader.py"],
+  "evidence_type": "measurement",
+  "verifier_role": "parent",
+  "measure": {
+    "id": "import-speed",
+    "argv": ["python3", "bench/import_time.py"],
+    "cwd": ".",
+    "runs": 7,
+    "metric": {"source": "stdout_json", "key": "ms"},
+    "direction": "lower",
+    "threshold": {"kind": "ratio", "value": 3}
+  }
+}
+```
+
+- `metric.source` is `stdout_json` with a `key` (the command prints one JSON
+  object holding a finite number under that key) or `wall_time_ms` (Rig times
+  each run). `stdout_json` covers line counts, bundle sizes and purpose-built
+  benchmarks, and is the better choice wherever timing would be noisy.
+- `runs` is 1 to 30. Every run must exit 0 and leave the scoped files unchanged.
+- `direction` says whether `lower` or `higher` is better.
+- `threshold.kind` `ratio` is how many times better the after-median must be
+  than the before-median. A value below 1 bounds a regression instead: `0.9`
+  with `lower` allows the result to be up to about 11% worse. `absolute` is a
+  bound on the after-median alone.
+
+### Stretch targets
+
+A measure may add `stretch` next to `threshold`, so the worker aims high while
+acceptance stays on the floor:
+
+```json
+"threshold": {"kind": "ratio", "value": 3},
+"stretch":   {"kind": "ratio", "value": 100}
+```
+
+- `stretch` uses the same `kind` as `threshold` and must be at least as
+  demanding in the declared direction; a weaker one is rejected.
+- It never affects acceptance. The evaluation and the accepted outcome report
+  `stretch_met` and `stretch_target` beside the achieved value.
+- A prepared brief states both numbers on one line, generated from the
+  contract: "Target: at least 100x lower than before the work. Required for
+  acceptance: ...". Changing the stretch changes the brief and the fingerprint.
+- Contracts without `stretch` keep their fingerprints.
+
+How it runs:
+
+1. **Before.** `rig_job_start` and `rig_job_launch` sample the command on the
+   content about to be admitted, through the same pre-admission step as
+   [red-then-green checks](#red-then-green-checks) and outside the admission
+   lock. If any run fails, times out or prints an unusable value, admission is
+   refused and nothing is reserved. The samples are stored in the job's
+   `measurements/<id>.before.json`.
+2. **After.** Once execution is confirmed stopped, the parent calls
+   `rig_job_measure` with the measure ID and the usual ownership credentials
+   (CLI: `rig job measure JOB --name ID` with the reservation, attempt and
+   owner-session flags). It samples the same command on the finished work,
+   stores `measurements/<id>.after.json` and returns the samples and the
+   evaluation. It does not accept the work.
+3. **Acceptance.** `rig_job_accept` requires both records for this attempt and
+   contract, an after-record that observed the current content, and a median
+   comparison that meets the threshold. A miss names the achieved value. The
+   accepted outcome has provenance `computed_measurement` with both medians.
+
+Rules worth knowing:
+
+- The statistic is the median. The outcome sets `noisy: true` when the before
+  and after sample ranges overlap, meaning a single run could not tell the two
+  states apart. A noisy pass is still a pass; read it before accepting.
+- Samples and medians are kept to twelve significant digits, so a ratio does
+  not depend on the unit the command reports in. The verdict is decided on the
+  value that is reported.
+- An unchanged value has ratio 1, including at zero. A count that is zero before
+  and after therefore passes a regression bound and fails any ratio above 1.
+  When the worse side is zero and the better side is not, the ratio is reported
+  as `unbounded` and passes.
+- The latest after-measurement is the evidence. A failed re-measurement replaces
+  an earlier pass.
+- Editing a scoped file after measuring makes the measurement stale, exactly as
+  for checks. A missing or changed record blocks acceptance and downgrades an
+  earlier one.
+- Nothing is estimated, and no value is carried over from another attempt.
+- Measure IDs are unique within a contract. A measurement criterion takes only
+  `measure`: no `check`, `artifact_kind` or `expect_fail_before`, and only
+  `verifier_role: "parent"`.
+- The command must already work before the job starts, because the baseline is
+  taken then.
+- Jobs in the container sandbox are refused for now, for the same reason as
+  red-then-green checks. Both samples therefore come from the same host.
+- A contract may consist only of measurement criteria. Contracts without them
+  keep their existing fingerprints.
 
 ## Independent review and existing protection
 

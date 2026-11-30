@@ -219,7 +219,7 @@ def dispatch(ctx, state):
         job_dir = Path(rig_jobs.resolve_job(repo, job_id)["dir"])
         result = ui_evidence.record_pack(repo, job_dir, args.get("pack"), **_job_ownership_args(args, repo))
         return {**_ok(json.dumps(result, indent=2)), "structuredContent": result}
-    if name in {"rig_job_requirements", "rig_job_check", "rig_job_criterion", "rig_job_accept"}:
+    if name in {"rig_job_requirements", "rig_job_check", "rig_job_measure", "rig_job_criterion", "rig_job_accept"}:
         job_id = _optional_string(args, "id").strip()
         if not job_id:
             return _err(f"{name} needs id")
@@ -236,6 +236,10 @@ def dispatch(ctx, state):
                 _optional_string(args, "result"), _optional_string(args, "rationale"), args.get("evidence_refs"),
                 **_job_ownership_args(args, repo),
             )
+        elif name == "rig_job_measure":
+            import measurements
+            result = measurements.run_after(repo, job_dir, _optional_string(args, "name"),
+                                            **_job_ownership_args(args, repo))
         elif name == "rig_job_check":
             result = rig_verification.run_check(
                 repo, job_dir, _optional_string(args, "name"), args.get("argv"),
@@ -413,6 +417,7 @@ HANDLERS = {
     "rig_job_requirements": dispatch,
     "rig_job_criterion": dispatch,
     "rig_job_check": dispatch,
+    "rig_job_measure": dispatch,
     "rig_job_start": dispatch,
     "rig_job_finish": dispatch,
     "rig_job_coordination_reply": dispatch,

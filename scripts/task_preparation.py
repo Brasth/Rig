@@ -32,7 +32,7 @@ def prepare(repo, selection):
     parameters, recipe_preview = None, None
     if draft["recipe"]:
         parameters = {"task": draft["task"], "files": draft["files"]}
-        if draft["recipe"] == "research-implement":
+        if draft["recipe"] in inputs.RESEARCH_RECIPES:
             parameters["research_sources"] = draft["research_sources"]
         if contract:
             # Writer and parent final verifier use parent criteria; independent review remains separate.
@@ -44,7 +44,10 @@ def prepare(repo, selection):
             if node in {item["id"] for item in declared if item["role"] in workflow_recipes.wf.WRITE_ROLES}:
                 # Only the writer node carries the prepared brief; reviewers and final verifiers do not.
                 parameters["preparations"] = {node: preparation}
-        if draft["files"] and (draft["recipe"] != "research-implement" or draft["research_sources"]):
+        # A draft that still lacks the evidence its recipe requires is unresolved, not an error.
+        lacking = workflow_recipes.missing_evidence(draft["recipe"], parameters.get("acceptance_contracts", {}))
+        gaps += lacking
+        if not lacking and draft["files"] and (draft["recipe"] not in inputs.RESEARCH_RECIPES or draft["research_sources"]):
             recipe_preview = workflow_recipes.preview(repo, draft["recipe"], parameters)
     operations = ["Parent reviews draft scope, brief, checks and manual criteria."]
     if draft["references"]:
@@ -68,7 +71,7 @@ def prepare(repo, selection):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare"])
+    parser.add_argument("action", choices=["prepare", "probe"])
     parser.add_argument("--file", required=True)
     parser.add_argument("--repo", default=".")
     parser.add_argument("--json", action="store_true")
@@ -78,6 +81,18 @@ def main(argv=None):
             raw = stream.read(context_packages.MAX_SPEC_BYTES + 1)
         if len(raw) > context_packages.MAX_SPEC_BYTES:
             raise ValueError("task preparation exceeds 32 KiB")
+        if args.action == "probe":
+            import task_probe
+            result = task_probe.run(args.repo, json.loads(raw, object_pairs_hook=inputs.json_object))
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                for row in result["probes"]:
+                    print(("passed  " if row["passed"] else "FAILED  ") + row["statement"]
+                          + ("" if row["passed"] else f"  ({row['reason']})"))
+                print(f"{sum(row['passed'] for row in result['probes'])} of {result['probes_run']} probes passed; "
+                      "use --json for the updated task draft with receipts")
+            return 0 if result["all_passed"] else 1
         result = prepare(args.repo, json.loads(raw, object_pairs_hook=inputs.json_object))
         gaps = [row["message"] for row in result["readiness_gaps"]]
         print(json.dumps(result, indent=2) if args.json else result["brief"] + "\n\n" +

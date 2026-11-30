@@ -89,6 +89,25 @@ JOB_EXECUTION_PROPERTIES = {
     },
 }
 
+MEASURE_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "description": "Measurement criteria only. An exact command that yields one number per run. It is sampled before the job starts and again with rig_job_measure after work; the two medians are compared against the threshold.",
+    "properties": {
+        "id": {"type": "string"}, "argv": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "string"}},
+        "cwd": {"type": "string"}, "runs": {"type": "integer", "minimum": 1, "maximum": 30},
+        "metric": {"type": "object", "additionalProperties": False, "required": ["source"], "properties": {
+            "source": {"type": "string", "enum": ["wall_time_ms", "stdout_json"]},
+            "key": {"type": "string", "maxLength": 128, "description": "stdout_json only: the key of the number in the one JSON object the command prints."}}},
+        "direction": {"type": "string", "enum": ["lower", "higher"]},
+        "threshold": {"type": "object", "additionalProperties": False, "required": ["kind", "value"], "properties": {
+            "kind": {"type": "string", "enum": ["ratio", "absolute"], "description": "ratio: how many times better the after-median must be than the before-median. absolute: a bound on the after-median."},
+            "value": {"type": "number"}}},
+        "stretch": {"type": "object", "additionalProperties": False, "required": ["kind", "value"],
+            "description": "Optional aspirational target, same kind as threshold and at least as demanding. Shown to the worker and reported as stretch_met; it never affects acceptance.",
+            "properties": {"kind": {"type": "string", "enum": ["ratio", "absolute"]}, "value": {"type": "number"}}},
+    }, "required": ["id", "argv", "runs", "metric", "direction", "threshold"],
+}
+
 ACCEPTANCE_CONTRACT_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "description": "Optional immutable acceptance contract. Frozen before work; revisions require a fresh attempt. Grants no tools or permissions.",
@@ -100,13 +119,14 @@ ACCEPTANCE_CONTRACT_SCHEMA = {
             "properties": {
                 "id": {"type": "string"}, "description": {"type": "string", "maxLength": 2048},
                 "scope": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"type": "string"}},
-                "evidence_type": {"type": "string", "enum": ["check", "review_assertion"]},
+                "evidence_type": {"type": "string", "enum": ["check", "review_assertion", "measurement"]},
                 "verifier_role": {"type": "string", "enum": ["parent", "independent-review"]},
                 "artifact_kind": {"type": "string"},
                 "expect_fail_before": {"type": "boolean", "enum": [True], "description": "Check criteria only. The check is run once on the admitted content before the job starts and must fail there; a check that already passes refuses admission."},
                 "check": {"type": "object", "additionalProperties": False, "properties": {
                     "id": {"type": "string"}, "argv": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "string"}},
                     "cwd": {"type": "string"}}, "required": ["id", "argv"]},
+                "measure": MEASURE_SCHEMA,
             }, "required": ["id", "description", "scope", "evidence_type", "verifier_role"],
         }},
     }, "required": ["schema_version", "contract_id", "revision", "criteria"],
@@ -1063,6 +1083,19 @@ TOOLS.extend([
         }, "required": ["id", "name", "argv"]},
     },
     {
+        "name": "rig_job_measure",
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        "description": "Sample a measurement criterion's declared command on the finished work and record it against the baseline taken before the job started. Returns the samples and the threshold evaluation. Does not accept the work.",
+        "inputSchema": {"type": "object", "properties": {
+            **_JOB_REF_PROPERTIES, "name": {"type": "string", "description": "Measure ID from the job's acceptance contract."},
+        }, "required": ["id", "name"]},
+    },
+    {
         "name": "rig_job_criterion",
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
         "description": "Parent-only explicit review assertion for a frozen criterion and current content. Requires matching existing evidence artifacts. This is an assertion, never objective check execution or automatic acceptance.",
@@ -1496,7 +1529,7 @@ TOOLS.extend([
 ])
 for _tool in TOOLS:
     _properties = _tool["inputSchema"]["properties"]
-    if _tool["name"] in {"rig_job_start", "rig_job_launch", "rig_job_finish", "rig_job_requirements", "rig_job_check", "rig_job_criterion", "rig_job_accept", "rig_job_reconcile", "rig_job_recover_cancelled", "rig_queue_unclaim", "rig_queue_spawned"}:
+    if _tool["name"] in {"rig_job_start", "rig_job_launch", "rig_job_finish", "rig_job_requirements", "rig_job_check", "rig_job_measure", "rig_job_criterion", "rig_job_accept", "rig_job_reconcile", "rig_job_recover_cancelled", "rig_queue_unclaim", "rig_queue_spawned"}:
         _properties.update(_OWNERSHIP_PROPERTIES)
     if _tool["name"] == "rig_job_start":
         _properties.update({"access": {"type": "string", "enum": ["read", "write"]},
@@ -1516,6 +1549,10 @@ TOOLS.extend([
          "repo": {"type": "string"}, "job_id": {"type": "string"}, "workflow_id": {"type": "string"}},
          "oneOf": [{"required": ["job_id"], "not": {"required": ["workflow_id"]}},
                    {"required": ["workflow_id"], "not": {"required": ["job_id"]}}]}},
+    {"name": "rig_task_probe", "description": "Parent-only. Runs the exact read-only probe commands declared on a task draft's findings and stores a receipt for each that exits as expected. Returns the draft with probe_receipt added, for rig_task_prepare. Never launches work, changes a finding's status, or accepts anything.",
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
+     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["selection"],
+         "properties": {"repo": {"type": "string"}, "selection": preparation_inputs.INPUT_SCHEMA}}},
     {"name": "rig_task_prepare", "description": "Parent-selected, validated task draft. Never discovers files, runs checks, builds context, or launches work.",
      "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["selection"],
@@ -1561,6 +1598,7 @@ TOOL_ORDER = (
     "rig_job_requirements",
     "rig_job_ui_evidence",
     "rig_job_check",
+    "rig_job_measure",
     "rig_job_criterion",
     "rig_job_close",
     "rig_job_reconcile",
@@ -1599,6 +1637,7 @@ TOOL_ORDER = (
     "rig_bsk_status",
     "rig_recovery_guide",
     "rig_task_prepare",
+    "rig_task_probe",
 )
 CHILD_TOOL_ORDER = (
     "rig_job_doing",

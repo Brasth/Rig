@@ -1,0 +1,67 @@
+{
+  "task": "Make the save path in src/app.py much faster without changing its behavior",
+  "files": [
+    "src/app.py"
+  ],
+  "acceptance_contracts": {
+    "implement": {
+      "schema_version": 1,
+      "contract_id": "faster-save",
+      "revision": 1,
+      "criteria": [
+        {
+          "id": "suite",
+          "description": "The existing tests still pass",
+          "scope": [
+            "src/app.py"
+          ],
+          "evidence_type": "check",
+          "verifier_role": "parent",
+          "check": {
+            "id": "suite",
+            "argv": [
+              "python3",
+              "-m",
+              "unittest",
+              "discover",
+              "-s",
+              "tests"
+            ],
+            "cwd": "."
+          }
+        },
+        {
+          "id": "measured",
+          "description": "Saving is at least three times faster",
+          "scope": [
+            "src/app.py"
+          ],
+          "evidence_type": "measurement",
+          "verifier_role": "parent",
+          "measure": {
+            "id": "measured",
+            "argv": [
+              "python3",
+              "bench/save_time.py"
+            ],
+            "cwd": ".",
+            "runs": 5,
+            "metric": {
+              "source": "stdout_json",
+              "key": "ms"
+            },
+            "direction": "lower",
+            "threshold": {
+              "kind": "ratio",
+              "value": 3
+            },
+            "stretch": {
+              "kind": "ratio",
+              "value": 100
+            }
+          }
+        }
+      ]
+    }
+  }
+}

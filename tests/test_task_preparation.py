@@ -70,8 +70,19 @@ class TaskPreparation(unittest.TestCase):
     def test_all_recipes_and_disjoint_research_inputs(self):
         for recipe in workflow_recipes.NAMES:
             selected = {**self.selection, "recipe": recipe}
-            if recipe == "research-implement":
+            if recipe in ("research-implement", "invariant-hunt"):
                 selected["research_sources"] = ["design.md"]
+            if recipe in workflow_recipes.REQUIRED_EVIDENCE:
+                # These recipes are unresolved until the draft carries the evidence they require.
+                lacking = prep.prepare(self.repo, selected)
+                self.assertFalse(lacking["ready"])
+                self.assertIsNone(lacking["recipe_preview"])
+                self.assertTrue(any(f"recipe {recipe}: acceptance_contracts.implement must include" in gap
+                                    for gap in lacking["unresolved"]))
+                selected["manual_criteria"] = ["Parent reviewed every reported counterexample"]
+                selected["measurements"] = [{"id": "size", "argv": ["python3", "-c", "print('{\"n\": 1}')"], "runs": 3,
+                                             "metric": {"source": "stdout_json", "key": "n"}, "direction": "lower",
+                                             "threshold": {"kind": "ratio", "value": 2}}]
             result = prep.prepare(self.repo, selected)
             self.assertTrue(result["ready"])
             self.assertEqual(workflow_recipes.preview(self.repo, recipe, result["recipe_parameters"]), result["recipe_preview"])

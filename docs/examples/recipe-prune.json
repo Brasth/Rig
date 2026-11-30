@@ -1,0 +1,68 @@
+{
+  "task": "Delete dead code from src/app.py",
+  "files": [
+    "src/app.py"
+  ],
+  "acceptance_contracts": {
+    "implement": {
+      "schema_version": 1,
+      "contract_id": "smaller-app",
+      "revision": 1,
+      "criteria": [
+        {
+          "id": "suite",
+          "description": "The existing tests still pass",
+          "scope": [
+            "src/app.py"
+          ],
+          "evidence_type": "check",
+          "verifier_role": "parent",
+          "check": {
+            "id": "suite",
+            "argv": [
+              "python3",
+              "-m",
+              "unittest",
+              "discover",
+              "-s",
+              "tests"
+            ],
+            "cwd": "."
+          }
+        },
+        {
+          "id": "measured",
+          "description": "src/app.py loses at least a third of its lines",
+          "scope": [
+            "src/app.py"
+          ],
+          "evidence_type": "measurement",
+          "verifier_role": "parent",
+          "measure": {
+            "id": "measured",
+            "argv": [
+              "python3",
+              "-c",
+              "import json; print(json.dumps({'lines': sum(1 for _ in open('src/app.py'))}))"
+            ],
+            "cwd": ".",
+            "runs": 5,
+            "metric": {
+              "source": "stdout_json",
+              "key": "lines"
+            },
+            "direction": "lower",
+            "threshold": {
+              "kind": "ratio",
+              "value": 1.5
+            },
+            "stretch": {
+              "kind": "ratio",
+              "value": 2
+            }
+          }
+        }
+      ]
+    }
+  }
+}

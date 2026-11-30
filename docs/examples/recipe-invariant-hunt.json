@@ -1,0 +1,47 @@
+{
+  "task": "Find the invariants src/app.py relies on and pin each with a test",
+  "files": [
+    "tests/test_app_invariants.py"
+  ],
+  "research_sources": [
+    "src/app.py"
+  ],
+  "acceptance_contracts": {
+    "implement": {
+      "schema_version": 1,
+      "contract_id": "app-invariants",
+      "revision": 1,
+      "criteria": [
+        {
+          "id": "invariant-tests",
+          "description": "The new invariant tests pass",
+          "scope": [
+            "tests/test_app_invariants.py"
+          ],
+          "evidence_type": "check",
+          "verifier_role": "parent",
+          "check": {
+            "id": "invariant-tests",
+            "argv": [
+              "python3",
+              "-m",
+              "unittest",
+              "tests.test_app_invariants"
+            ],
+            "cwd": "."
+          }
+        },
+        {
+          "id": "counterexamples",
+          "description": "The parent reviewed every reported counterexample and decided what to do with it",
+          "scope": [
+            "tests/test_app_invariants.py"
+          ],
+          "evidence_type": "review_assertion",
+          "verifier_role": "parent",
+          "artifact_kind": "counterexample-review"
+        }
+      ]
+    }
+  }
+}

@@ -10,6 +10,7 @@ import context_packages as context
 import preparation_handoff as handoff
 import verification
 
+RESEARCH_RECIPES = ("research-implement", "invariant-hunt")
 INPUT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["task"],
     "properties": {
         "task": {"type": "string", "minLength": 1, "maxLength": 16384},
@@ -23,7 +24,15 @@ INPUT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["t
                     "maxItems": 128, "items": {"type": "string"}},
                 "cwd": {"type": "string"}, "description": {"type": "string"},
                 "expect_fail_before": {"type": "boolean", "enum": [True]}}}},
-        "recipe": {"enum": ["bugfix", "research-implement", "ui-validation"]},
+        "measurements": {"type": "array", "maxItems": 16, "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["id", "argv", "runs", "metric", "direction", "threshold"], "properties": {
+                "id": {"type": "string"}, "argv": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "string"}},
+                "cwd": {"type": "string"}, "description": {"type": "string"},
+                "runs": {"type": "integer", "minimum": 1, "maximum": 30},
+                "metric": {"type": "object"}, "direction": {"enum": ["lower", "higher"]},
+                "threshold": {"type": "object"}, "stretch": {"type": "object"}}}},
+        "recipe": {"enum": ["bugfix", "research-implement", "ui-validation", "optimize", "prune", "invariant-hunt"]},
         "research_sources": {"type": "array", "maxItems": 100, "items": {"type": "string"}},
         # Optional structured handoff; omission and an explicit [] are different facts.
         **handoff.SCHEMA,
@@ -99,6 +108,23 @@ def normalize(repo, value):
         if "expect_fail_before" in row:
             checks[-1]["expect_fail_before"] = True  # omitted when absent: older preparations keep their fingerprints
     out["checks"] = checks
+    raw = value.get("measurements", [])
+    if not isinstance(raw, list) or len(raw) > 16:
+        raise ValueError("measurements must contain at most 16 exact commands")
+    measures = []
+    for row in raw:
+        if not isinstance(row, dict):
+            raise ValueError("invalid measurement fields")
+        measure = contracts.measure(root, {key: item for key, item in row.items() if key != "description"})
+        context._scan(measure["id"], "measure ID")
+        for arg in measure["argv"]:
+            context._text(arg, "measurement argument", 8192, allow_blank=True)
+        measures.append({**measure, "description": text(row.get("description", "Measurement " + measure["id"]),
+                                                         "measurement description")})
+    if len({row["id"] for row in measures}) != len(measures):
+        raise ValueError("duplicate measure ID")
+    if measures:
+        out["measurements"] = measures  # omitted when absent: older preparations keep their fingerprints
     refs = value.get("references", [])
     if not isinstance(refs, list) or len(refs) > context.MAX_FILES:
         raise ValueError("references exceed context selection limits")
@@ -118,7 +144,7 @@ def normalize(repo, value):
         raise ValueError("unknown workflow recipe")
     out["recipe"] = recipe
     out["research_sources"] = paths(root, value.get("research_sources", []), "research_sources", 100)
-    if out["research_sources"] and recipe != "research-implement":
-        raise ValueError("research_sources requires research-implement recipe")
+    if out["research_sources"] and recipe not in RESEARCH_RECIPES:
+        raise ValueError("research_sources requires a recipe with a research stage: " + ", ".join(RESEARCH_RECIPES))
     out.update(handoff.normalize(value, out["files"]))
     return out

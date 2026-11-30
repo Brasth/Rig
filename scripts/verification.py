@@ -98,10 +98,21 @@ def _manifest(repo, folder):
     criteria = value.get("manual_criteria")
     if not isinstance(criteria, list) or any(not isinstance(x, str) or not x.strip() for x in criteria):
         raise VerificationError("manual criteria are malformed")
-    if not value["requirements"] and not criteria:
+    frozen = contracts.load(repo, folder)
+    if not value["requirements"] and not criteria and not _measured(frozen):
         raise VerificationError("declare at least one required check or manual criterion")
-    contracts.validate_manifest(contracts.load(repo, folder), value)
+    contracts.validate_manifest(frozen, value)
     return value
+
+
+def _measured(frozen):
+    return bool(frozen) and any(row["evidence_type"] == "measurement" for row in frozen["contract"]["criteria"])
+
+
+def _method(manifest, frozen):
+    """How acceptance was established. A computed measurement counts with the checks."""
+    computed = bool(manifest["requirements"]) or _measured(frozen)
+    return "mixed" if computed and manifest["manual_criteria"] else "checks" if computed else "manual"
 
 
 def _check_rows(folder):
@@ -452,7 +463,7 @@ def accept(repo, job_dir, decision, snapshot_id, check_ids=None, rationale="", n
                 raise VerificationError(problem + ": execution cannot be verified")
             selected.update(_required_passes(root, folder, manifest, snapshot_id))
             criterion_outcomes = contracts.outcomes(root, folder, frozen, snapshot_id, _check_rows(folder))
-        method = "mixed" if manifest["requirements"] and manifest["manual_criteria"] else "checks" if manifest["requirements"] else "manual"
+        method = _method(manifest, frozen)
         values = {"state": "verified" if decision == "accept" else "failed",
                   "acceptance": "accepted" if decision == "accept" else "rejected",
                   "reason": "parent_accepted" if decision == "accept" else "parent_rejected",
@@ -586,7 +597,7 @@ def assessment(repo, job, refresh=False, cache=None):
                 result["criterion_outcomes"] = criterion_outcomes
             if not set(required_ids) <= set(stored["check_ids"]):
                 raise VerificationError("required_checks_changed")
-            method = "mixed" if manifest["requirements"] and manifest["manual_criteria"] else "checks" if manifest["requirements"] else "manual"
+            method = _method(manifest, frozen)
             if stored.get("method") != method or stored.get("manual_criteria") != manifest["manual_criteria"]:
                 raise VerificationError("acceptance requirements changed")
     except (OSError, ValueError) as error:
@@ -615,7 +626,10 @@ def main():
     criterion = commands.add_parser("criterion")
     criterion.add_argument("id")
     criterion.add_argument("--file", required=True, help="Review assertion JSON")
-    for command in (required, check, accepted, criterion):
+    measure = commands.add_parser("measure")
+    measure.add_argument("id")
+    measure.add_argument("--name", required=True, help="Measure ID from the job's acceptance contract")
+    for command in (required, check, accepted, criterion, measure):
         command.add_argument("--reservation-id", default="")
         command.add_argument("--attempt-id", default="")
         command.add_argument("--owner-session", default="")
@@ -648,6 +662,9 @@ def main():
             if not assertion or set(assertion) != fields:
                 raise VerificationError("review assertion has missing or unsupported fields")
             result = record_criterion(args.repo, folder, **assertion, **ownership)
+        elif args.command == "measure":
+            import measurements
+            result = measurements.run_after(args.repo, folder, args.name, **ownership)
         elif args.command == "check":
             result = run_check(args.repo, folder, args.name, command_argv, cwd=args.cwd, **ownership)
         else:

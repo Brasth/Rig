@@ -111,7 +111,13 @@ def _contract(repo: Path, folder: Path) -> list[dict]:
     for criterion in frozen["contract"]["criteria"]:
         outcome = outcomes.get(criterion["id"])
         mark = "✓" if outcome and outcome.get("result") == "pass" else "○"
-        how = "check" if criterion["evidence_type"] == "check" else "review"
+        how = {"check": "check", "measurement": "measurement"}.get(criterion["evidence_type"], "review")
+        if criterion["evidence_type"] == "measurement":
+            import measurements
+            seen = measurements.summary(folder, frozen)[criterion["measure"]["id"]]
+            how += f", median {seen['before_median']} before, {seen['after_median']} after"
+            if seen.get("noisy"):
+                how += ", noisy"
         if criterion.get("expect_fail_before"):
             import baseline_checks
             before = baseline_checks.summary(folder, frozen["contract"])[criterion["check"]["id"]]
