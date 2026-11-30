@@ -730,6 +730,57 @@ class Turns(Base):
         self.assertNotIn("entries", live)
         self.assertEqual(rig_chat.transcript(self.repo, session)["count"], 1)
 
+    def running_session(self, pid):
+        session = rig_chat.new_session(self.repo, "codex")["id"]
+        meta = rig_chat.read_meta(self.repo, session)
+        meta.update(state="running", runner_pid=pid)
+        rig_chat._write_json(rig_chat._meta_path(self.repo, session), meta)
+        return session
+
+    def test_cancel_never_signals_the_callers_own_process_group(self):
+        # A recorded runner pid that names this process's group is stale: signalling it would stop whoever asked.
+        # The test runner starts this process as a group leader, which is exactly that case.
+        session = self.running_session(os.getpid())
+        with mock.patch.object(rig_chat.os, "getpgrp", return_value=os.getpid()), \
+                mock.patch.object(rig_chat.os, "killpg") as killpg, mock.patch("threading.Timer") as timer:
+            result = rig_chat.cancel(self.repo, session)
+        killpg.assert_not_called()
+        timer.assert_not_called()
+        self.assertEqual((result["cancelled"], result["state"]), (True, "idle"))
+        self.assertEqual(rig_chat.read_meta(self.repo, session)["state"], "idle")
+
+    def test_the_runner_group_signal_refuses_its_own_group_and_pids_that_are_not_runners(self):
+        with mock.patch.object(rig_chat.os, "getpgrp", return_value=os.getpid()), \
+                mock.patch.object(rig_chat.os, "killpg") as killpg:
+            # 0 means "my own group" to the kernel, and 1 is init.
+            for pid in (os.getpid(), 0, 1, -5, None, True, "123", 1.5):
+                with self.subTest(pid=pid):
+                    self.assertFalse(rig_chat._signal_runner_group(pid, rig_chat.signal.SIGTERM))
+            killpg.assert_not_called()
+            self.assertTrue(rig_chat._signal_runner_group(4242, rig_chat.signal.SIGTERM))
+            killpg.assert_called_once_with(4242, rig_chat.signal.SIGTERM)
+            killpg.side_effect = ProcessLookupError()
+            self.assertFalse(rig_chat._signal_runner_group(4242, rig_chat.signal.SIGTERM))
+
+    def test_cancel_still_stops_a_real_runner_group(self):
+        import subprocess
+        runner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+        self.addCleanup(lambda: (runner.poll() is None and runner.kill(), runner.wait()))
+        session = self.running_session(runner.pid)
+        self.assertTrue(rig_chat.cancel(self.repo, session)["cancelled"])
+        self.assertEqual(runner.wait(timeout=10), -rig_chat.signal.SIGTERM)
+
+    def test_steer_does_not_wait_for_or_kill_its_own_group(self):
+        session = self.running_session(os.getpid())
+        started = time.monotonic()
+        with mock.patch.object(rig_chat.os, "getpgrp", return_value=os.getpid()), \
+                mock.patch.object(rig_chat.os, "killpg") as killpg, \
+                mock.patch.object(rig_chat, "send", return_value={"session": session}) as send:
+            rig_chat.steer(self.repo, session, "go on")
+        killpg.assert_not_called()
+        self.assertLess(time.monotonic() - started, rig_chat.STEER_SECONDS / 2)
+        send.assert_called_once()
+
     def test_a_long_patch_and_many_files_are_cut_short(self):
         files = rig_chat.turn_changes(self.repo, "", "x")
         self.assertEqual(files, [], "no trees, no changes")
