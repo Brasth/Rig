@@ -397,6 +397,49 @@ class WaitContract(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("stale", text)
 
+    def _reserved_wrapper(self, wrapper_pid):
+        job = self.repo / ".rig" / "jobs" / "starting"
+        job.mkdir()
+        meta = {"job_id": "starting", "worker": "claude", "role": "implement", "kind": "wrapper",
+                "executor_kind": "wrapper", "status": "reserved"}
+        job_metadata.write_json_atomic(job / "meta.json", meta)
+        if wrapper_pid is not None:
+            (job / "wrapper.pid").write_text(f"{wrapper_pid}\n")
+        return job, meta
+
+    def test_wait_right_after_launch_waits_for_the_wrapper_to_start(self):
+        job, meta = self._reserved_wrapper(os.getpid())
+
+        def start_then_finish():
+            time.sleep(0.6)
+            job_metadata.write_json_atomic(job / "meta.json", {**meta, "status": "ok", "summary": "done"})
+
+        worker = threading.Thread(target=start_then_finish)
+        worker.start()
+        started = time.monotonic()
+        code, text = _alarm_run(10, lambda: jobs.wait_job(self.repo, "starting"))
+        worker.join()
+        self.assertEqual(code, 0, text)
+        self.assertGreaterEqual(time.monotonic() - started, 0.5)
+
+    def test_wait_snapshot_of_a_starting_wrapper_is_still_running(self):
+        self._reserved_wrapper(os.getpid())
+        code, text = jobs.wait_job(self.repo, "starting", timeout=0)
+        self.assertEqual(code, 124, text)
+
+    def test_reserved_job_without_a_live_wrapper_still_returns_at_once(self):
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        for pid in (None, gone.pid):
+            with self.subTest(wrapper_pid=pid):
+                job, _ = self._reserved_wrapper(pid)
+                code, text = _alarm_run(5, lambda: jobs.wait_job(self.repo, "starting"))
+                self.assertEqual(code, 1, text)
+                self.assertIn("reserved", text)
+                for item in job.iterdir():
+                    item.unlink()
+                job.rmdir()
+
     def test_wait_brief_only_never_started(self):
         orphan = self.repo / ".rig" / "jobs" / "orphan-brief"
         orphan.mkdir()

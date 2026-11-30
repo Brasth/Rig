@@ -70,7 +70,9 @@ def build(worker: str, *, work: str, brief_file: str, brief_text: str, model: st
     elif worker == "claude":
         cmd = ["claude", "-p", "--model", model or "claude-sonnet-5-5", "--output-format", "stream-json",
                "--verbose", "--permission-mode", "acceptEdits", "--allowedTools",
-               "Read,Grep,Glob,Bash,Edit,Write", "--tools", "Bash,Edit,Read,Grep,Glob,Write"]
+               # The job's own Rig servers are allowed up front: inbox is the child's mandatory first call, and
+               # the server itself limits a child to the child tools. Otherwise each call becomes a parent ASK.
+               "Read,Grep,Glob,Bash,Edit,Write,mcp__rig,mcp__rig-ask", "--tools", "Bash,Edit,Read,Grep,Glob,Write"]
         cmd += mcp
         cmd += ["--permission-prompt-tool", "mcp__rig-ask__permission_prompt", "--disable-slash-commands"]
         if resume:
