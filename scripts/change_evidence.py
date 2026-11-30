@@ -76,12 +76,19 @@ def normalize_files(repo, files, *, allow_empty=False):
             raise EvidenceError("file scope must remain inside the repository") from error
         if not relative.parts or relative.parts[0] == ".git":
             raise EvidenceError("Git internals are not a file scope")
+        if path.name == "..":  # ancestors are resolved above; only a leaf can remain
+            raise EvidenceError(f"file scope must name files, not a parent directory: {value[:80]}")
         # JSON scopes are literal paths: brackets commonly name application
         # routes. Unresolved '*'/'?' patterns are refused, without expanding
         # them; an existing literal file bearing those characters is allowed.
-        if any(char in value for char in "*?") and not (path.is_file() or path.is_symlink()):
+        try:
+            link = path.is_symlink()
+            concrete, directory = link or path.is_file(), not link and path.is_dir()
+        except OSError as error:  # e.g. a name longer than the filesystem allows
+            raise EvidenceError(f"file scope contains an unusable path: {value[:80]}") from error
+        if any(char in value for char in "*?") and not concrete:
             raise EvidenceError("unresolved '*' or '?' wildcard scope is not a concrete file")
-        if path.is_dir() and not path.is_symlink():
+        if directory:
             raise EvidenceError(f"file scope must name files, not directories: {value} (list its files, e.g. git ls-files {value})")
         normalized.add(relative.as_posix())
     if not normalized and not allow_empty:
