@@ -106,6 +106,18 @@ class ContentEvidence(unittest.TestCase):
             evidence.snapshot(self.repo, ["directory-link"])
         self.assertEqual(evidence.normalize_files(self.repo, ["directory/../a file.txt"]), ["a file.txt"])
 
+    def test_overlong_scope_name_is_a_scope_error(self):
+        (self.repo / "directory").mkdir()
+        for files in (["n" * 300], ["directory/" + "n" * 300], ["n" * 5000]):
+            with self.subTest(length=len(files[0])), self.assertRaises(evidence.EvidenceError):
+                evidence.normalize_files(self.repo, files)
+
+    def test_parent_reference_leaf_is_not_a_file_scope(self):
+        # "missing/.." names a directory that does not exist yet, not a file.
+        for files in (["missing/.."], ["missing/deeper/.."], ["a file.txt/.."]):
+            with self.subTest(files=files), self.assertRaises(evidence.EvidenceError):
+                evidence.normalize_files(self.repo, files)
+
     def test_git_control_artifacts_do_not_pollute_observations(self):
         evidence.begin(self.repo, self.job, ["a file.txt"])
         (self.job / "stdout.log").write_text("worker output")
