@@ -249,7 +249,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	launcher := fs.Bool("launcher", false, "open a project: recent ones, a path, or a git URL to clone (rig shell runs this outside a Rig project)")
 	layout := fs.String("layout", os.Getenv("RIG_SHELL_LAYOUT"), "app: the design's screens (what rig shell opens); board: the jobs board (the default here)")
 	theme := fs.String("theme", os.Getenv("RIG_SHELL_THEME"), "draw this board in a theme without saving it: "+strings.Join(ui.ThemeNames(), ", "))
-	scene := fs.String("scene", "", "render one of the app's screens from a scene JSON file to stdout and exit (--size, --theme, --color apply; see scripts/media)")
+	scene := fs.String("scene", "", "render one of the app's screens from a scene JSON file to stdout and exit (--size, --theme, --color apply; see tools/media)")
 	colour := fs.Bool("color", false, "with --once or --scene: keep the colours in the output, in true colour")
 	if err := fs.Parse(args); err != nil {
 		return 2

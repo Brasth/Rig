@@ -1026,6 +1026,21 @@ def send(repo, message: str, session: str = "", parent: str = "") -> dict:
     return {"session": meta["id"], "parent": meta["parent"], "state": "running", "turn": meta["turns"]}
 
 
+def _signal_runner_group(pid, signum) -> bool:
+    """Signal a recorded runner's process group. Never the caller's own group.
+
+    A runner is always another process, so a recorded pid that names this process's group (or 0, which the
+    kernel reads as "my own group", or 1) is stale or wrong, and signalling it would stop whoever asked.
+    """
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1 or pid == os.getpgrp():
+        return False
+    try:
+        os.killpg(pid, signum)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
 def cancel(repo, session: str, why: str = "cancelled") -> dict:
     require_enabled(repo)
     meta = read_meta(repo, session)
@@ -1034,10 +1049,9 @@ def cancel(repo, session: str, why: str = "cancelled") -> dict:
     pid = meta.get("runner_pid")
     meta.update(state="idle", note=why)
     _write_json(_meta_path(repo, meta["id"]), meta)  # before the signal: the runner reads it as it winds up
-    try:
-        os.killpg(pid, signal.SIGTERM)  # the runner leads its own group, with the parent CLI inside it; the runner itself
-    except (ProcessLookupError, PermissionError, TypeError):  # survives the signal to note what the turn changed
-        pass
+    # The runner leads its own group, with the parent CLI inside it; the runner itself
+    # survives the signal to note what the turn changed.
+    _signal_runner_group(pid, signal.SIGTERM)
     _kill_if_it_lingers(pid)
     append(repo, meta["id"], "system", why)
     return {"session": meta["id"], "state": "idle", "cancelled": True}
@@ -1049,14 +1063,14 @@ KILL_AFTER = 8.0  # seconds a stopped turn's processes get to leave before they 
 def _kill_if_it_lingers(pid) -> None:
     """A parent CLI that ignores SIGTERM must not run on after "stopped": after a while, what is left of the runner's
     group is killed. (A pid that was reused by something else is not touched: the group must still lead with that pid.)"""
-    if not isinstance(pid, int) or pid <= 1:
+    if not isinstance(pid, int) or pid <= 1 or pid == os.getpgrp():
         return
     import threading
 
     def kill():
         try:
             if os.getpgid(pid) == pid:
-                os.killpg(pid, signal.SIGKILL)
+                _signal_runner_group(pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError, OSError):
             pass
 
@@ -1080,13 +1094,11 @@ def steer(repo, session: str, message: str) -> dict:
         pid = meta.get("runner_pid")
         cancel(repo, meta["id"], "interrupted")
         deadline = time.monotonic() + STEER_SECONDS
-        while _alive(pid) and time.monotonic() < deadline:
+        ours = pid == os.getpgrp()  # a stale record naming this very process: there is no runner to wait for
+        while not ours and _alive(pid) and time.monotonic() < deadline:
             time.sleep(0.05)  # the runner notes what the turn changed, then exits
-        if _alive(pid):
-            try:
-                os.killpg(pid, signal.SIGKILL)  # it is stuck: it must not write the next turn's state over ours
-            except (ProcessLookupError, PermissionError, TypeError):
-                pass
+        if not ours and _alive(pid):
+            _signal_runner_group(pid, signal.SIGKILL)  # it is stuck: it must not write the next turn's state over ours
         meta = read_meta(repo, meta["id"])
         meta["notes"] = list(meta.get("notes") or []) + [STEER_NOTE]
         _write_json(_meta_path(repo, meta["id"]), meta)

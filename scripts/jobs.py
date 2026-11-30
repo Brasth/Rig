@@ -1584,6 +1584,27 @@ def _normalize_wait_ids(
 STALE_GRACE_S = 15.0
 
 
+def _wrapper_starting(job: dict) -> bool:
+    """A launched wrapper job is ``reserved`` until its wrapper activates the reservation.
+
+    The launch has returned by then, so a wait in that window must keep waiting. It is only
+    live while the wrapper process recorded at launch still runs; a dead, finished or never
+    launched reservation stays the immediate result it always was.
+    """
+    if job.get("effective") != "reserved" or job.get("executor_kind") != "wrapper":
+        return False
+    try:
+        pid = int((Path(job["dir"]) / "wrapper.pid").read_text().strip())
+    except (KeyError, OSError, ValueError):
+        return False
+    if pid <= 1 or not pid_alive(pid):
+        return False
+    try:  # an unreaped wrapper is not running
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
 def wait_job(
     repo: Path, job_id: str | None, timeout: float | None = None,
     on_tick: Callable | None = None, ids: str | list | tuple | set | None = None,
@@ -1634,6 +1655,10 @@ def wait_job(
             waiting = bool(live) or deadline is None or time.monotonic() < deadline
             stale_graced = set()
             for job in listing:
+                if _wrapper_starting(job):
+                    live.append(job)
+                    stale_graced.add(job["job_id"])  # no execution process to observe yet
+                    continue
                 if job.get("effective") == "stale" and waiting:
                     started = stale_since.setdefault(job["job_id"], time.monotonic())
                     if time.monotonic() - started < stale_grace_s:

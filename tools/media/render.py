@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Make the screenshots in docs/media from the scenes in scripts/media/scenes.
+"""Make the screenshots in docs/media from the scenes in tools/media/scenes.
 
-    python3 scripts/media/render.py              # every shot, light and dark, 1x and 2x
-    python3 scripts/media/render.py conversation welcome --theme light --png
+    python3 tools/media/render.py              # every shot, light and dark, 1x and 2x
+    python3 tools/media/render.py conversation welcome --theme light --png
 
 Each shot is an app screen (a scene file, drawn by ``rig-shell --scene``) or a board tab (fixtures, drawn by
 ``rig-shell --once``) at 120x36 cells, fitted into a 1440x900 picture, written as WebP at 1x and 2x. Scene shots also

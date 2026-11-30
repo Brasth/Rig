@@ -16,7 +16,7 @@ import (
 
 // A Scene is one of the app's screens described in a JSON file, so that `rig-shell --scene FILE` can draw it with
 // no project, API server or parent CLI: documentation screenshots and the recorded walkthrough come from these
-// files (scripts/media). It sets the same State the running app sets; nothing here draws anything itself.
+// files (tools/media). It sets the same State the running app sets; nothing here draws anything itself.
 type Scene struct {
 	Screen string `json:"screen"` // conversation (the default), welcome, code, settings, doctor
 	Theme  string `json:"theme"`  // rig, light, dark, material or dracula; light is the app's default

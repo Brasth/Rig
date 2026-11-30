@@ -3,7 +3,7 @@
 Pictures of `rig shell` for the README, brasth.com and rig.brasth.com. Nothing here was captured from a screen: every
 file is drawn from a scene file by `rig-shell --scene` (an app screen) or `rig-shell --once` (the board), so it is the
 same on every machine and is remade in a minute after the shell changes. The scenes and the fixtures they use live in
-`scripts/media/`.
+`tools/media/`.
 
 | File | What it shows |
 | --- | --- |
@@ -26,10 +26,10 @@ screens. The clip is 1280×800, with no sound.
 ## Remaking them
 
 ```sh
-python3 scripts/media/render.py                 # every screenshot, light and dark
-python3 scripts/media/render.py conversation --theme dark --png
-python3 scripts/media/record.py                 # the walkthrough, webm and mp4, and its poster
-python3 scripts/media/record.py --mobile        # the portrait phone clip (screens get -m versions from render.py by itself)
+python3 tools/media/render.py                 # every screenshot, light and dark
+python3 tools/media/render.py conversation --theme dark --png
+python3 tools/media/record.py                 # the walkthrough, webm and mp4, and its poster
+python3 tools/media/record.py --mobile        # the portrait phone clip (screens get -m versions from render.py by itself)
 ```
 
 Use the `-m` files for screens narrower than about 700 CSS pixels (a `<picture>` source with `media="(max-width:700px)"`); a
@@ -42,11 +42,11 @@ Pillow, JetBrains Mono installed as a system font, and ffmpeg with libvpx-vp9 an
 
 ## Changing what they show
 
-- A screenshot is a scene in `scripts/media/scenes/`: the screen (`conversation`, `welcome`, `code`, `settings`,
+- A screenshot is a scene in `tools/media/scenes/`: the screen (`conversation`, `welcome`, `code`, `settings`,
   `doctor`), the theme, the conversation (`chat`, a `chat.transcript` reply), who answers (`status`), the open file, the
   doctor's findings, the settings. The helpers on screen come from the board snapshot the scene names
-  (`scripts/media/boards/busy.json`); the board shots use `full.json` with the workspace and fleet fixtures beside it.
-- The clip's story is `story()` in `scripts/media/record.py`: a list of moments, each a scene and how long it stays.
+  (`tools/media/boards/busy.json`); the board shots use `full.json` with the workspace and fleet fixtures beside it.
+- The clip's story is `story()` in `tools/media/record.py`: a list of moments, each a scene and how long it stays.
   Typing and the streamed answer are made of many short moments; identical frames are drawn once.
 - After a change to the shell's screens, rerun both scripts and commit what changed. `rig-shell --scene FILE` with no
   `--color` prints the frame as plain text, which is the quickest way to check a scene.

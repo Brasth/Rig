@@ -37,13 +37,17 @@ class ShellRefresh(unittest.TestCase):
             update.refresh_shell(root, source)  # no installer yet: nothing happens
             (root / 'scripts' / 'install-shell.py').write_text('')
             done = subprocess.CompletedProcess([], 0, stdout='rig-shell setup: installed the prebuilt x\n', stderr='')
-            with patch.object(update.subprocess, 'run', return_value=done) as run:
+            # The test runner sets RIG_SKIP_SHELL_BUILD=1 for the whole suite; this part is about the normal case.
+            with patch.dict(os.environ), patch.object(update.subprocess, 'run', return_value=done) as run:
+                os.environ.pop('RIG_SKIP_SHELL_BUILD', None)
                 update.refresh_shell(root, source)
             argv = run.call_args.args[0]
             self.assertEqual(argv[1:], [str(root / 'scripts' / 'install-shell.py'), '--src', str(source)])
             self.assertEqual(run.call_args.kwargs['env']['RIG_HOME'], str(root))
-            with patch.object(update.subprocess, 'run', side_effect=OSError('boom')):
+            with patch.dict(os.environ), patch.object(update.subprocess, 'run', side_effect=OSError('boom')) as run:
+                os.environ.pop('RIG_SKIP_SHELL_BUILD', None)
                 update.refresh_shell(root, source)  # an error is swallowed
+            run.assert_called_once()
             with patch.dict(os.environ, {'RIG_SKIP_SHELL_BUILD': '1'}), patch.object(update.subprocess, 'run') as run:
                 update.refresh_shell(root, source)
             run.assert_not_called()
