@@ -62,7 +62,7 @@ def normalize(repo, value, files, *, independent_review=False):
     criteria, ids, checks = [], set(), {}
     for row in rows:
         common = {"id", "description", "scope", "evidence_type", "verifier_role"}
-        _keys(row, common | {"check", "artifact_kind"}, common, "criterion")
+        _keys(row, common | {"check", "artifact_kind", "expect_fail_before"}, common, "criterion")
         ident = name(row["id"], "criterion ID")
         if ident in ids:
             raise ContractError("criterion IDs must be unique")
@@ -109,8 +109,15 @@ def normalize(repo, value, files, *, independent_review=False):
                 raise ContractError("shared check IDs must have identical argv and cwd")
             checks[check["id"]] = check
             item["check"] = check
+            if "expect_fail_before" in row:
+                # Optional and omitted when absent, so older contracts keep their fingerprints.
+                if row["expect_fail_before"] is not True:
+                    raise ContractError("expect_fail_before must be true when present")
+                if verifier != "parent":
+                    raise ContractError("expect_fail_before requires verifier_role parent")
+                item["expect_fail_before"] = True
         elif item["evidence_type"] == "review_assertion":
-            if "check" in row:
+            if "check" in row or "expect_fail_before" in row:
                 raise ContractError("review assertions cannot masquerade as objective checks")
             item["artifact_kind"] = name(row.get("artifact_kind"), "artifact kind")
         else:
@@ -261,6 +268,12 @@ def outcomes(repo, folder, frozen, snapshot_id, checks):
                 raise ContractError("missing current contract check for criterion: " + criterion["id"])
             # verification._required_passes checks argv, exit, snapshots and logs.
             row.update(result="pass", provenance="computed_check", check_id=checked["check_id"])
+            if criterion.get("expect_fail_before"):
+                import baseline_checks
+                baseline = baseline_checks.require_red(folder, frozen, criterion["check"])
+                row.update(baseline="red", baseline_exit_code=baseline["exit_code"],
+                           baseline_snapshot_id=baseline["before_snapshot_id"],
+                           baseline_record_sha256=baseline["record_sha256"])
         else:
             assertion = evidence.read_json(Path(folder) / "criteria" / (criterion["id"] + ".json"))
             if (not assertion or type(assertion.get("schema_version")) is not int or assertion["schema_version"] != 1

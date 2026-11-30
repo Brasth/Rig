@@ -112,6 +112,10 @@ def _contract(repo: Path, folder: Path) -> list[dict]:
         outcome = outcomes.get(criterion["id"])
         mark = "✓" if outcome and outcome.get("result") == "pass" else "○"
         how = "check" if criterion["evidence_type"] == "check" else "review"
+        if criterion.get("expect_fail_before"):
+            import baseline_checks
+            before = baseline_checks.summary(folder, frozen["contract"])[criterion["check"]["id"]]
+            how += f", {before['status']} before work"
         lines.append(_line(f"{mark} {criterion['id']}  {criterion['description']}  [{how}]", "ok" if mark == "✓" else ""))
     return lines
 

@@ -524,6 +524,12 @@ def launch(repo, **kwargs) -> dict:
             _drop(repo, record, owner, message)
         raise LaunchError(message) from error
 
+    import baseline_checks
+    try:
+        # Run outside the admission lock: a slow check must not block other admissions.
+        baseline = baseline_checks.prepare(repo, kwargs.get("acceptance_contract"), listed)
+    except ValueError as error:
+        raise LaunchError(str(error)) from error
     with admission.transaction(repo):
         if preparation is not None:
             import preparation_binding
@@ -571,6 +577,13 @@ def launch(repo, **kwargs) -> dict:
                 workflow_node_id=workflow_node_id, workflow_spec_hash=workflow_spec_hash,
                 workflow_attempt=workflow_attempt,
             )
+            try:
+                # Expected-red contract checks are attached before any worker exists.
+                baseline_checks.bind(repo, job_dir, record, baseline)
+            except ValueError as error:
+                raise LaunchError(str(error)) from error
+            finally:
+                baseline_checks.discard(baseline)
             routing_policy.write_sidecar(job_dir, record["attempt_id"], routing_obj)
             child_mcp.mark_unknown(job_dir)
             spec = child_mcp.write_job_mcp(job_dir, job_id, repo, worker)

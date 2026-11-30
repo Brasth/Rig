@@ -53,7 +53,7 @@ Fields (most optional):
 | `decisions` | Optional. Explicit choices made; `[]` means no decision needed; omitting signals readiness gap |
 | `changes` | Intended change per declared writer file, new or existing; `execution_ready` requires one for every writer |
 | `reading_order` | Entrypoints and patterns; execution_ready requires every existing writer file listed here with reason |
-| `checks` | Tests/validations to run after work; OR use `manual_criteria` for parent-review (recorded evidence required, no auto-approval) |
+| `checks` | Tests/validations to run after work. A check may add `"expect_fail_before": true`, which makes admission run it first and refuse a check that already passes (see [red-then-green checks](acceptance-contracts.md#red-then-green-checks)); OR use `manual_criteria` for parent-review (recorded evidence required, no auto-approval) |
 | `unknowns` | `[]` means none remain; omission means not stated; otherwise list the unresolved questions |
 | `remaining_work` | `"low"` \| `"medium"` \| `"high"` — work estimate after findings |
 

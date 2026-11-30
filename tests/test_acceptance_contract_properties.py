@@ -78,10 +78,8 @@ class ContractProperties(unittest.TestCase):
                                     contracts.fingerprint(self.normalize(value)), f"{label} {name}")
 
     def test_invalid_contracts_are_refused_with_a_contract_error(self):
-        seen = set()
-        for label, rng in support.cases(max(support.CASES, 4 * len(support.INVALID))):
-            name, broken = support.invalid_mutation(rng, support.contract(rng))
-            seen.add(name)
+        for index, (label, rng) in enumerate(support.cases(max(support.CASES, 3 * len(support.INVALID)))):
+            name, broken = support.invalid_mutation(rng, support.contract(rng), index)
             with self.subTest(label, mutation=name):
                 try:
                     result = self.normalize(broken)
@@ -91,8 +89,6 @@ class ContractProperties(unittest.TestCase):
                     self.fail(f"{label} {name}: unexpected {type(error).__name__}: {error}")
                 self.fail(f"{label} {name}: accepted as {json.dumps(result)[:200]}")
         self.assertEqual(support.tree(self.repo), self.before, "normalization wrote to the repository")
-        if support.CASES >= 200:
-            self.assertEqual(seen, {name for name, _ in support.INVALID}, "some invalid mutations never ran")
 
     def test_normalized_scopes_stay_inside_the_repository(self):
         for label, rng in support.cases():
