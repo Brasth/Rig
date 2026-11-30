@@ -78,9 +78,17 @@ class Base(unittest.TestCase):
             os.environ.pop(key, None)
 
     def tearDown(self):
+        runners = []
         for row in rig_chat.sessions(self.repo) if rig_chat.chat_dir(self.repo).is_dir() else []:
             if row["state"] == "running":
+                runners.append(rig_chat.read_meta(self.repo, row["id"]).get("runner_pid"))
                 rig_chat.cancel(self.repo, row["id"])
+        # A cancelled runner survives the signal to note what the turn changed. Removing the
+        # directory while it still writes there fails with "Directory not empty".
+        deadline = time.monotonic() + 15
+        for pid in runners:
+            while isinstance(pid, int) and pid > 1 and rig_chat._alive(pid) and time.monotonic() < deadline:
+                time.sleep(0.02)
         self.env.stop()
         self.td.cleanup()
 
