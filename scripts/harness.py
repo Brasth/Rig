@@ -51,7 +51,7 @@ def parse_harness(path: Path) -> dict:
         "orchestration": {"mode": "adaptive", "max_nodes": 12},
         "computer_use": {"enabled": False},
         "sandbox": {"provider": "host", "error": "", "credentials": {}},
-        "mcp": {"profile": "full", "error": ""},
+        "mcp": {"profile": "core", "error": ""},
         "worktrees": {"mode": "off", "container": "shared", "error": ""},
         "experiments": {"chat": False},
         "project": {"state": "uninitialized", "enabled": False, "error": ""},

@@ -251,6 +251,30 @@ class ParentVerification(unittest.TestCase):
         self.check("tests", self.command())
         self.assertEqual(self.accept()["method"], "mixed")
 
+    def write_test_change_evidence(self, test_paths):
+        (self.job / "change-evidence.json").write_text(json.dumps({
+            "version": 1,
+            "test_paths_changed": list(test_paths),
+        }))
+
+    def test_accept_requires_rationale_to_name_changed_test_files(self):
+        self.requirements()
+        self.check("tests", self.command())
+        self.write_test_change_evidence(["tests/test_app.py"])
+        with self.assertRaisesRegex(verification.VerificationError, "test_files_changed"):
+            self.accept(rationale="All declared criteria satisfied.")
+        named = (
+            "Reviewed tests/test_app.py: no assertions removed or loosened. "
+            "All declared criteria satisfied."
+        )
+        self.assertEqual(self.accept(rationale=named)["state"], "verified")
+
+    def test_accept_allows_jobs_without_changed_test_files(self):
+        self.requirements()
+        self.check("tests", self.command())
+        self.write_test_change_evidence([])
+        self.assertEqual(self.accept()["state"], "verified")
+
     def test_legacy_dry_run_and_failed_execution_never_verify(self):
         self.requirements([], ["Manual criterion"])
         for mode, status in ((None, "ok"), ("dry_run", "ok"), ("live", "fail"),

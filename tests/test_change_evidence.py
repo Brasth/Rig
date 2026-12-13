@@ -209,6 +209,41 @@ class ContentEvidence(unittest.TestCase):
             evidence.begin(self.repo, self.job, ["a file.txt"])
         self.assertEqual((self.job / "change-before.json").read_text(), "{")
 
+    def test_is_test_path_matches_common_layouts(self):
+        samples = {
+            "tests/unit/test_app.py": True,
+            "src/__tests__/widget.test.ts": True,
+            "spec/models/user_spec.rb": True,
+            "test_foo.py": True,
+            "pkg/util_test.go": True,
+            "scripts/change_evidence.py": False,
+            "src/testing/helpers.py": False,
+        }
+        for path, expected in samples.items():
+            with self.subTest(path=path):
+                self.assertEqual(evidence.is_test_path(path), expected)
+
+    def test_finish_records_test_paths_changed_for_scoped_test_edits(self):
+        test_file = self.repo / "tests" / "test_example.py"
+        test_file.parent.mkdir(parents=True)
+        test_file.write_text("def test_ok():\n    assert True\n")
+        self.git("add", "tests/test_example.py")
+        self.git("commit", "-qm", "add test")
+        job = self.repo / ".rig" / "jobs" / "test-path-job"
+        job.mkdir(parents=True)
+        (job / "meta.json").write_text(json.dumps({"job_id": job.name, "files": ["tests/test_example.py"]}))
+        evidence.begin(self.repo, job, ["tests/test_example.py"])
+        test_file.write_text("def test_ok():\n    pass\n")
+        report = evidence.finish(self.repo, job)
+        self.assertEqual(report["scoped_changed_paths"], ["tests/test_example.py"])
+        self.assertEqual(report["test_paths_changed"], ["tests/test_example.py"])
+
+    def test_finish_omits_test_paths_when_only_non_test_scoped_files_change(self):
+        evidence.begin(self.repo, self.job, ["a file.txt"])
+        report = evidence.finish(self.repo, self.job)
+        self.assertEqual(report["scoped_changed_paths"], [])
+        self.assertEqual(report.get("test_paths_changed"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -58,7 +58,7 @@ provider = "host"
 mode = "off"
 
 [mcp]
-# Parent tool list. By default every parent tool is listed ("full"). Add a
-# profile key with the value "core" to hide cost reporting, benchmark and
-# analysis tools; RIG_MCP_PROFILE overrides it. Workers always get the same
-# small child set.
+# Parent tool list. Default is core (omits cost reporting, benchmark, and analysis
+# tools from tools/list). To list every parent tool, set the profile key in this
+# section to the literal value full (see docs/usage.md). RIG_MCP_PROFILE
+# overrides this file. Workers always get the same small child set.

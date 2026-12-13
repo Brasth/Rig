@@ -461,6 +461,17 @@ def accept(repo, job_dir, decision, snapshot_id, check_ids=None, rationale="", n
             problem = _execution_problem(meta)
             if problem:
                 raise VerificationError(problem + ": execution cannot be verified")
+            report = evidence.read_json(folder / "change-evidence.json") or {}
+            changed_tests = report.get("test_paths_changed") or []
+            if changed_tests and not all(isinstance(path, str) for path in changed_tests):
+                raise VerificationError("change evidence test_paths_changed must be an array of paths")
+            missing_tests = [path for path in changed_tests if path not in rationale]
+            if missing_tests:
+                listed = ", ".join(missing_tests)
+                raise VerificationError(
+                    "test_files_changed: diff each changed test file in scope, confirm no assertion was removed "
+                    "or loosened, then name every changed test path in the accept rationale "
+                    f"(missing: {listed})")
             selected.update(_required_passes(root, folder, manifest, snapshot_id))
             criterion_outcomes = contracts.outcomes(root, folder, frozen, snapshot_id, _check_rows(folder))
         method = _method(manifest, frozen)

@@ -131,6 +131,8 @@ class Handoff(unittest.TestCase):
     def test_wrapper_marker_matches_canonical_preamble(self):
         detect = (ROOT / "scripts/detect-binaries.sh").read_text()
         self.assertIn(worker_brief.MARKER, detect)
+        self.assertIn("Never delete, skip, or loosen tests", detect)
+        self.assertIn("rig_job_ask", detect)
         self.assertIn("worker_brief.py", (ROOT / "scripts/run-worker.sh").read_text())
         self.assertIn(worker_brief.MARKER, (ROOT / "scripts/run-worker.sh").read_text())
         self.assertEqual(worker_brief.with_preamble("legacy text"), worker_brief.PREAMBLE + "\n\nlegacy text")

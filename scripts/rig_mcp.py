@@ -59,7 +59,7 @@ BSK_TOOL_NAMES = frozenset({"rig_bsk_session", "rig_bsk_observe", "rig_bsk_act",
 
 
 def tool_profile(repo=None) -> str:
-    """RIG_MCP_PROFILE wins over [mcp] profile; anything unrecognised is full."""
+    """RIG_MCP_PROFILE wins over [mcp] profile; anything unrecognised is the default profile."""
     env = (os.environ.get("RIG_MCP_PROFILE") or "").strip().lower()
     if env in TOOL_PROFILES:
         return env
