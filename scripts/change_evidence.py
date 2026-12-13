@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 from datetime import datetime, timezone
@@ -14,6 +15,30 @@ from pathlib import Path
 
 class EvidenceError(ValueError):
     pass
+
+
+_TEST_DIR_SEGMENTS = frozenset({"tests", "test", "__tests__", "spec"})
+_TEST_BASENAME = re.compile(
+    r"^(test_.+|.+_test(\.[^./]+)+|.+(\.test|\.spec)(\.[^./]+)+|.+_spec(\.[^./]+)+)$"
+)
+
+
+def is_test_path(relative_path: str) -> bool:
+    """True when a repository-relative path looks like a test source file."""
+    path = str(relative_path or "").replace("\\", "/").lstrip("./")
+    if not path:
+        return False
+    parts = path.split("/")
+    if any(segment in _TEST_DIR_SEGMENTS for segment in parts[:-1]):
+        return True
+    return bool(_TEST_BASENAME.match(parts[-1]))
+
+
+def test_paths_changed(changed_paths) -> list[str]:
+    """Sorted scoped changed paths that match common test file/dir conventions."""
+    if not isinstance(changed_paths, (list, tuple, set, frozenset)):
+        return []
+    return sorted({path for path in changed_paths if isinstance(path, str) and is_test_path(path)})
 
 
 def now():
@@ -344,10 +369,12 @@ def finish(repo, job_dir):
     outside = sorted(changed - set(files))
     meta = read_json(folder / "meta.json") or {}
     established = meta.get("ownership_established") is True
+    scoped_sorted = sorted(scoped)
     value = {"version": 1, "job_id": folder.name, "before": before, "after": after,
              "files": files, "snapshot_id": (after.get("subject") or {}).get("snapshot_id", ""),
              "initial_dirty_paths": before["dirty_paths"], "observed_changed_paths": sorted(changed),
-             "files_changed": sorted(changed), "scoped_changed_paths": sorted(scoped),
+             "files_changed": sorted(changed), "scoped_changed_paths": scoped_sorted,
+             "test_paths_changed": test_paths_changed(scoped_sorted),
              "out_of_scope_observations": [{"path": name, "attribution": "uncertain"} for name in outside],
              "attribution": "scoped" if established and files and not outside else "uncertain",
              "limitations": ["Changes restored between snapshots are not detected.",

@@ -61,21 +61,21 @@ class ProfileSelection(unittest.TestCase):
 
     def test_parse_defaults_values_and_errors(self):
         parse = lambda body: harness.parse_harness(harness.harness_path(repo_with(self.root, body)))["mcp"]  # noqa: E731
-        self.assertEqual(parse("[workers]\ngrok = true\n"), {"profile": "full", "error": ""})
+        self.assertEqual(parse("[workers]\ngrok = true\n"), {"profile": "core", "error": ""})
         self.assertEqual(parse('[mcp]\nprofile = "core"\n'), {"profile": "core", "error": ""})
         self.assertEqual(parse("[mcp]\nprofile = 'CORE'  # note\n")["profile"], "core")
         bad = parse('[mcp]\nprofile = "tiny"\n')
         self.assertEqual(bad["profile"], "full")
         self.assertIn("unknown [mcp] profile", bad["error"])
 
-    def test_default_lists_billing_and_core_config_hides_it(self):
+    def test_default_hides_billing_and_full_profile_lists_it(self):
         os.environ["RIG_REPO"] = str(repo_with(self.root, "[project]\nenabled = true\n"))
-        self.assertIn("rig_billing_report", self.names())
-        repo_with(self.root, '[project]\nenabled = true\n\n[mcp]\nprofile = "core"\n')
         names = self.names()
         self.assertNotIn("rig_billing_report", names)
         self.assertNotIn("rig_benchmark_create", names)
         self.assertIn("rig_job_launch", names)
+        repo_with(self.root, '[project]\nenabled = true\n\n[mcp]\nprofile = "full"\n')
+        self.assertIn("rig_billing_report", self.names())
 
     def test_env_overrides_config_and_junk_env_is_ignored(self):
         os.environ["RIG_REPO"] = str(repo_with(self.root, '[mcp]\nprofile = "core"\n'))

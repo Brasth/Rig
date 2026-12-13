@@ -1654,7 +1654,7 @@ CHILD_TOOL_ORDER = (
 # protocol depends on. Profiles only change what tools/list shows; they never add
 # authority, and the child set is unaffected.
 TOOL_PROFILES = ("core", "full")
-DEFAULT_TOOL_PROFILE = "full"
+DEFAULT_TOOL_PROFILE = "core"
 CORE_EXCLUDED_TOOLS = frozenset({
     "rig_billing_report", "rig_billing_import", "rig_billing_sync",
     "rig_benchmark_report", "rig_benchmark_create", "rig_benchmark_outcome",
