@@ -2,6 +2,7 @@
 """Structured handoff inputs: optional fields, missing vs [], readiness gaps and readable briefs."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -131,8 +132,14 @@ class Handoff(unittest.TestCase):
     def test_wrapper_marker_matches_canonical_preamble(self):
         detect = (ROOT / "scripts/detect-binaries.sh").read_text()
         self.assertIn(worker_brief.MARKER, detect)
-        self.assertIn("Never delete, skip, or loosen tests", detect)
-        self.assertIn("rig_job_ask", detect)
+        self.assertIn("worker_brief.py", detect)
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/worker_brief.py"), "preamble"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(proc.stdout, worker_brief.PREAMBLE)
         self.assertIn("worker_brief.py", (ROOT / "scripts/run-worker.sh").read_text())
         self.assertIn(worker_brief.MARKER, (ROOT / "scripts/run-worker.sh").read_text())
         self.assertEqual(worker_brief.with_preamble("legacy text"), worker_brief.PREAMBLE + "\n\nlegacy text")

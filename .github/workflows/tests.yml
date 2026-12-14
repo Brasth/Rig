@@ -1,0 +1,20 @@
+# Manual trigger while org Actions billing is locked; re-add pull_request when CI runs.
+name: tests
+
+on:
+  workflow_dispatch:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generated protocol drift
+        run: python3 scripts/generate_protocol.py --check
+      - name: Agent text inventory (smoke)
+        run: python3 scripts/agent_text_inventory.py --json > /dev/null
+      - name: Unit tests
+        run: python3 tests/run_tests.py --timeout 900

@@ -71,7 +71,9 @@ class ProtocolDocumentation(unittest.TestCase):
         return sources
 
     def test_cancellation_and_transport_recovery_instructions_are_consistent(self):
-        for name, source in self.protocol_sources().items():
+        sources = self.protocol_sources()
+        sources.pop("skills/rig-jobs/SKILL.md", None)
+        for name, source in sources.items():
             with self.subTest(source=name):
                 self.assertIn("rig job wait ID --timeout 0", source)
                 self.assertIn("stop-unconfirmed", source)
@@ -88,6 +90,7 @@ class ProtocolDocumentation(unittest.TestCase):
             "skills/delegate-harness/SKILL.md": read_guidance((ROOT / "skills" / "delegate-harness" / "SKILL.md")),
             "managed skill": read_guidance(self.managed_skill),
             "skills/rig-jobs/SKILL.md": (ROOT / "skills" / "rig-jobs" / "SKILL.md").read_text(),
+            "docs/usage.md": (ROOT / "docs" / "usage.md").read_text(),
         }
         for name, source in sources.items():
             with self.subTest(source=name):
@@ -148,6 +151,7 @@ class ProtocolDocumentation(unittest.TestCase):
 
     def test_mcp_launch_and_handshake_policy(self):
         sources = self.protocol_sources()
+        sources.pop("skills/rig-jobs/SKILL.md", None)
         sources["skills/rig-queue/SKILL.md"] = (ROOT / "skills" / "rig-queue" / "SKILL.md").read_text()
         sources["docs/rig-flow.md"] = (ROOT / "docs" / "rig-flow.md").read_text()
         for name, source in sources.items():
@@ -158,7 +162,9 @@ class ProtocolDocumentation(unittest.TestCase):
         handshake_sources = {
             "docs/usage.md": sources["docs/usage.md"],
             "skills/delegate-harness/SKILL.md": sources["skills/delegate-harness/SKILL.md"],
-            "skills/rig-jobs/SKILL.md": sources["skills/rig-jobs/SKILL.md"],
+            "skills/delegate-harness/references/orchestration.md": read_guidance(
+                ROOT / "skills" / "delegate-harness" / "references" / "orchestration.md"
+            ),
             "generated parent protocol": sources["generated parent protocol"],
         }
         for name, source in handshake_sources.items():
@@ -175,7 +181,9 @@ class ProtocolDocumentation(unittest.TestCase):
             "generated parent protocol": protocol_block(ROOT / "bin" / "rig"),
             "AGENTS.md": read_guidance((ROOT / "AGENTS.md")),
             "skills/delegate-harness/SKILL.md": read_guidance((ROOT / "skills" / "delegate-harness" / "SKILL.md")),
-            "skills/rig-jobs/SKILL.md": (ROOT / "skills" / "rig-jobs" / "SKILL.md").read_text(),
+            "skills/delegate-harness/references/launching.md": read_guidance(
+                ROOT / "skills" / "delegate-harness" / "references" / "launching.md"
+            ),
             "skills/rig-queue/SKILL.md": (ROOT / "skills" / "rig-queue" / "SKILL.md").read_text(),
         }
         bad = re.compile(
