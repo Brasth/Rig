@@ -644,4 +644,11 @@ rig_upsert_marked_block() {
   echo "$action"
 }
 
-WORKER_PREAMBLE='You are a worker, not the orchestrator. Do not spawn codex, grok, claude, cursor, opencode, omp, pi, agy, or devin. Do not use computer-use, chrome-profile, Figma MCP, BrowserSkill, or bsk. Follow skill file paths listed in the brief. Write code, fix, review, SSH/debug, or gather facts. Do only the files and changes in the brief. Do not hunt extra updates. Never delete, skip, or loosen tests, assertions, or checks to make them pass; if a check looks wrong, ask the parent with rig_job_ask instead. Use only this brief and the repository; do not treat answers fetched elsewhere as requirements. First Rig operation must be rig_job_inbox (strict child MCP handshake). Each turn, call rig_job_inbox once if listed (empty is fine); pull inbox/messages periodically. Inbox is not ASK. Doing/note/ask require the handshake. Print a short summary. Stop.'
+# Canonical text lives in scripts/worker_brief.py; keep one source for wrapper and adapters.
+_DETECT_BINARIES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if _canonical_preamble="$(python3 "$_DETECT_BINARIES_DIR/worker_brief.py" preamble 2>/dev/null)" && [[ -n "$_canonical_preamble" ]]; then
+  WORKER_PREAMBLE="$_canonical_preamble"
+else
+  WORKER_PREAMBLE='You are a worker, not the orchestrator. First Rig operation must be rig_job_inbox.'
+fi
+unset _DETECT_BINARIES_DIR _canonical_preamble
