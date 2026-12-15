@@ -242,8 +242,7 @@ class DevcontainerProvider(SandboxProvider):
         """Start the per-job container for a worktree. Rig's own launcher does this, never the worker."""
         done = dc_client.run(["up", str(self.workspace)], self.repo, timeout=900)
         if done.returncode != 0:
-            tail = (done.stderr or done.stdout).strip().splitlines()
-            raise SandboxError(f"dc up {self.workspace} failed ({done.returncode}): {tail[-1] if tail else 'no output'}")
+            raise SandboxError(dc_client.command_detail(done, ["up", str(self.workspace)]))
 
     # -- checks ----------------------------------------------------------
     def check_command(self, argv: list[str], cwd, stop_file, heartbeat_file) -> list[str]:
