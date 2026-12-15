@@ -39,11 +39,65 @@ def dc_binary() -> str:
     return shutil.which("dc") or ""
 
 
+_version_cache: dict[tuple[str, int, int], str] = {}
+_validated_cli: set[tuple[str, int, int]] = set()
+
+
+def _version_cache_key(binary: str) -> tuple[str, int, int]:
+    try:
+        stat = Path(binary).stat()
+        return binary, stat.st_mtime_ns, stat.st_size
+    except OSError:
+        return binary, 0, 0
+
+
 def require() -> str:
     binary = dc_binary()
     if not binary:
-        raise DcError("dc-cli is not installed (no `dc` on PATH); install it, then retry")
+        raise DcError(
+            "dc-cli is not installed (set RIG_DC_BIN or put dc-cli's `dc` on PATH); "
+            'install dc-cli for container workspaces, or set [sandbox] provider = "host" in .rig/harness.toml'
+        )
     return binary
+
+
+def wrong_binary_message(binary: str) -> str:
+    return (
+        f"{binary} is not dc-cli (`dc --version` must print a semver); "
+        "on many systems `dc` is a different program — install dc-cli and set RIG_DC_BIN to its binary"
+    )
+
+
+def assert_dc_cli(binary: str | None = None) -> str:
+    """Refuse a non-dc-cli executable (for example the host ``dc`` calculator)."""
+    binary = binary or require()
+    key = _version_cache_key(binary)
+    if key in _validated_cli:
+        return binary
+    if not version(binary):
+        raise DcError(wrong_binary_message(binary))
+    _validated_cli.add(key)
+    return binary
+
+
+def command_detail(done: subprocess.CompletedProcess, args: list[str], *, tail_lines: int = 3) -> str:
+    """Agent-readable failure text from a finished dc invocation."""
+    label = "dc " + " ".join(args)
+    merged = (done.stderr or done.stdout).strip()
+    if not merged:
+        return f"{label} failed ({done.returncode}): no output"
+    lines = merged.splitlines()
+    tail = lines[-tail_lines:] if tail_lines else lines
+    excerpt = " | ".join(line.strip() for line in tail if line.strip())
+    if len(lines) > len(tail):
+        excerpt = f"... {excerpt}"
+    hint = ""
+    text = merged.lower()
+    if "docker.sock" in text or "cannot connect to the docker" in text or "docker daemon" in text:
+        hint = "; start Docker (or Colima) or run `dc recover` / rig env recover"
+    elif "not running" in text or "no such container" in text:
+        hint = "; start the workspace with: rig env up"
+    return f"{label} failed ({done.returncode}): {excerpt}{hint}"
 
 
 def _template_path() -> Path:
@@ -66,13 +120,19 @@ def version(binary: str | None = None) -> str:
     binary = binary or dc_binary()
     if not binary:
         return ""
+    key = _version_cache_key(binary)
+    if key in _version_cache:
+        return _version_cache[key]
     try:
         done = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10,
                               stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
-        return ""
-    match = _VERSION.search(done.stdout + done.stderr)
-    return match.group(1) if match else ""
+        found = ""
+    else:
+        match = _VERSION.search(done.stdout + done.stderr)
+        found = match.group(1) if match else ""
+    _version_cache[key] = found
+    return found
 
 
 def pin_state(found: str, pin: str) -> str:
@@ -100,16 +160,14 @@ def run(args: list[str], cwd: Path, *, timeout: float = 120, stream: bool = Fals
 def run_text(args: list[str], cwd: Path, *, timeout: float = 30) -> str:
     done = run(args, cwd, timeout=timeout)
     if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip().splitlines()
-        raise DcError(f"dc {' '.join(args)} failed ({done.returncode}): {detail[-1] if detail else 'no output'}")
+        raise DcError(command_detail(done, args))
     return done.stdout
 
 
 def run_json(args: list[str], cwd: Path, *, timeout: float = 30):
     done = run(args, cwd, timeout=timeout)
     if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip().splitlines()
-        raise DcError(f"dc {' '.join(args)} failed ({done.returncode}): {detail[-1] if detail else 'no output'}")
+        raise DcError(command_detail(done, args))
     try:
         return json.loads(done.stdout)
     except ValueError as error:

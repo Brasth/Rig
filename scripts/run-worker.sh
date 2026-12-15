@@ -1002,7 +1002,7 @@ fi
 if [[ "$FLAG" != "true" ]]; then
   refuse "worker '$WORKER' is off in .rig/harness.toml"
 fi
-SANDBOX_ERR="$(python3 "$SANDBOX_PY" check --repo "$REPO" 2>&1 >/dev/null)" || \
+SANDBOX_ERR="$(python3 "$SANDBOX_PY" check --repo "$REPO" --worker "$WORKER" 2>&1 >/dev/null)" || \
   refuse "${SANDBOX_ERR#sandbox: }"
 if [[ "$SANDBOX_PROVIDER" == "devcontainer" ]]; then
   SANDBOX_ERR="$(python3 "$SANDBOX_PY" wrap --repo "$REPO" --worker "$WORKER" --job-dir "$JOB_DIR" --job-id "$JOB_ID" --role "$ROLE" -- true 2>&1 >/dev/null)" || \

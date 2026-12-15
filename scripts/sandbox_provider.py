@@ -99,7 +99,17 @@ def check_local_url(repo, url: str) -> None:
     provider_for(repo).check_url(url)
 
 
+def split_worker_argv(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Everything after the first ``--`` is the worker command; the rest is for argparse."""
+    if "--" not in argv:
+        return argv, []
+    pos = argv.index("--")
+    return argv[:pos], argv[pos + 1:]
+
+
 def main(argv=None) -> int:
+    raw = list(argv if argv is not None else sys.argv[1:])
+    cli_argv, worker_argv = split_worker_argv(raw)
     parser = argparse.ArgumentParser(description="Rig sandbox provider helper for run-worker.sh and doctor")
     parser.add_argument("command", choices=["check", "status", "name", "prepare", "wrap"])
     parser.add_argument("--repo", default=".")
@@ -107,8 +117,7 @@ def main(argv=None) -> int:
     parser.add_argument("--job-dir", default="")
     parser.add_argument("--job-id", default="")
     parser.add_argument("--role", default="worker")
-    parser.add_argument("argv", nargs="*", help="wrap: the worker command, after --")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(cli_argv)
     try:
         if args.command == "name":
             config = harness.parse_harness(harness.harness_path(Path(args.repo)))["sandbox"]
@@ -117,7 +126,18 @@ def main(argv=None) -> int:
             print(config["provider"])
             return 0
         workdir = os.environ.get("RIG_WORKDIR") if os.environ.get("RIG_ISOLATION") == "worktree" else None
-        provider = provider_for(args.repo, getattr(args, "job_dir", None) or None, workdir)
+        job_dir = args.job_dir or None
+        provider = provider_for(args.repo, job_dir, workdir)
+        if args.command == "check":
+            if provider.name == "devcontainer":
+                import dc_client
+                try:
+                    dc_client.assert_dc_cli()
+                except dc_client.DcError as error:
+                    raise SandboxError(str(error)) from error
+            if args.worker and hasattr(provider, "check_worker"):
+                provider.check_worker(args.worker)
+            return 0
         if args.command == "status":
             print(json.dumps(provider.status(Path(args.repo)), sort_keys=True))
         elif args.command == "prepare":
@@ -125,13 +145,14 @@ def main(argv=None) -> int:
                 return 0  # the host provider has nothing to prepare
             provider.prepare(args.worker, args.job_dir, args.job_id)
         elif args.command == "wrap":
-            if not args.argv:
-                raise SandboxError("wrap needs the worker command after --")
+            argv = worker_argv
+            if not argv:
+                raise SandboxError("wrap needs the worker command (argv after --)")
             env = {"RIG_JOB_ID": args.job_id, "RIG_JOB_DIR": args.job_dir,
                    "RIG_REPO": str(Path(args.repo).resolve()), "RIG_ROLE": args.role}
             if os.environ.get("RIG_WORKDIR"):  # a worktree job edits its own checkout
                 env["RIG_WORKDIR"] = os.environ["RIG_WORKDIR"]
-            wrapped, _ = provider.wrap_worker_cmd(args.argv, env, worker=args.worker, job_dir=args.job_dir or None)
+            wrapped, _ = provider.wrap_worker_cmd(argv, env, worker=args.worker, job_dir=job_dir)
             sys.stdout.buffer.write(b"".join(item.encode() + b"\0" for item in wrapped))
     except SandboxError as error:
         print(f"sandbox: {error}", file=sys.stderr)
