@@ -226,8 +226,10 @@ def _container(manifest, directory):
     tmp = Sandbox(manifest, Path(directory), extra_harness='\n[sandbox]\nprovider = "devcontainer"\n')
     try:
         sys.path.insert(0, str(ROOT / "tests"))
+        from container_test_support import install_fake_dc
+        fake_dc = install_fake_dc(tmp.bin / "dcbin")
         job_id, folder = tmp.job()
-        done = tmp.run(job_id, folder, RIG_DC_BIN=shutil.which("true") or "/bin/true")
+        done = tmp.run(job_id, folder, RIG_DC_BIN=str(fake_dc))
         text = done.stdout + done.stderr
         out.append(Result("container mode needs a credential choice", done.returncode != 0 and "credential choice" in text,
                           (text.strip().splitlines() or [""])[-1][:120]))
