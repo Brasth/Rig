@@ -21,6 +21,9 @@ _TEST_DIR_SEGMENTS = frozenset({"tests", "test", "__tests__", "spec"})
 _TEST_BASENAME = re.compile(
     r"^(test_.+|.+_test(\.[^./]+)+|.+(\.test|\.spec)(\.[^./]+)+|.+_spec(\.[^./]+)+)$"
 )
+_TEST_CONFIG_BASENAME = re.compile(
+    r"^(conftest\.py|pytest\.ini|jest\.config\.[A-Za-z0-9]+|vitest\.config\.[A-Za-z0-9]+)$"
+)
 
 
 def is_test_path(relative_path: str) -> bool:
@@ -31,7 +34,10 @@ def is_test_path(relative_path: str) -> bool:
     parts = path.split("/")
     if any(segment in _TEST_DIR_SEGMENTS for segment in parts[:-1]):
         return True
-    return bool(_TEST_BASENAME.match(parts[-1]))
+    basename = parts[-1]
+    if _TEST_CONFIG_BASENAME.match(basename):
+        return True
+    return bool(_TEST_BASENAME.match(basename))
 
 
 def test_paths_changed(changed_paths) -> list[str]:
@@ -374,7 +380,7 @@ def finish(repo, job_dir):
              "files": files, "snapshot_id": (after.get("subject") or {}).get("snapshot_id", ""),
              "initial_dirty_paths": before["dirty_paths"], "observed_changed_paths": sorted(changed),
              "files_changed": sorted(changed), "scoped_changed_paths": scoped_sorted,
-             "test_paths_changed": test_paths_changed(scoped_sorted),
+             "test_paths_changed": test_paths_changed(sorted(changed)),
              "out_of_scope_observations": [{"path": name, "attribution": "uncertain"} for name in outside],
              "attribution": "scoped" if established and files and not outside else "uncertain",
              "limitations": ["Changes restored between snapshots are not detected.",

@@ -281,7 +281,7 @@ def measurement_requirement(measure):
 
 def render(draft):
     """Readable worker brief. Deterministic for identical normalized drafts."""
-    out = [worker_brief.PREAMBLE, "", "## Goal", draft["task"]]
+    out = ["## Goal", draft["task"]]
     if draft.get("findings"):
         out += ["", "## Findings"]
         for row in draft["findings"]:
@@ -324,4 +324,4 @@ def render(draft):
             out.append("  " + measurement_requirement(measure))
         out += [f"- Manual: {item}" for item in draft.get("manual_criteria", [])]
     out += ["", "## Escalation", ESCALATION]
-    return "\n".join(out)
+    return worker_brief.with_preamble("\n".join(out), constraints=draft.get("constraints"))

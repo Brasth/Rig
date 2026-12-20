@@ -90,11 +90,34 @@ def _requirements(repo, requirements):
     return result
 
 
+def _check_requirements(repo, items, *, field):
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise VerificationError(f"{field} must be an array")
+    result, used = [], set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise VerificationError(f"each entry in {field} must contain id, argv, and optional cwd")
+        name = _name(item.get("id", item.get("name")))
+        if name in used:
+            raise VerificationError(f"{field} IDs must be unique")
+        used.add(name)
+        result.append({"id": name, "argv": _argv(item.get("argv")),
+                       "cwd": evidence.normalize_cwd(repo, item.get("cwd"))})
+    return result
+
+
+def _post_merge_checks(repo, items):
+    return _check_requirements(repo, items, field="post_merge_checks")
+
+
 def _manifest(repo, folder):
     value = evidence.read_json(folder / "requirements.json")
     if not value or value.get("version") != 1:
         raise VerificationError("requirements manifest is missing or malformed")
     value["requirements"] = _requirements(repo, value.get("requirements"))
+    value["post_merge_checks"] = _post_merge_checks(repo, value.get("post_merge_checks"))
     criteria = value.get("manual_criteria")
     if not isinstance(criteria, list) or any(not isinstance(x, str) or not x.strip() for x in criteria):
         raise VerificationError("manual criteria are malformed")
@@ -155,6 +178,7 @@ def _save_assessment(folder, value):
 
 
 def record_requirements(repo, job_dir, requirements, manual_criteria, *,
+                        post_merge_checks=None,
                         reservation_id="", attempt_id="", owner_token="", owner_session=""):
     _parent_only()
     root, folder = evidence.repository(repo), evidence.job_directory(repo, job_dir)
@@ -171,22 +195,30 @@ def record_requirements(repo, job_dir, requirements, manual_criteria, *,
         _scope(root, folder)
         _idle(folder)
         frozen = contracts.load(root, folder)
+        previous = evidence.read_json(folder / "requirements.json")
+        merge_checks = (_post_merge_checks(root, post_merge_checks) if post_merge_checks is not None
+                        else _post_merge_checks(root, (previous or {}).get("post_merge_checks")))
         if frozen is not None:
             previous = _manifest(root, folder)
             if previous["requirements"] != required or previous["manual_criteria"] != criteria:
                 raise VerificationError("requirements are frozen by acceptance contract; revisions require a fresh attempt")
+            if merge_checks != previous.get("post_merge_checks", []):
+                raise VerificationError("post_merge_checks are frozen by acceptance contract; revisions require a fresh attempt")
             return previous
-        previous = evidence.read_json(folder / "requirements.json")
         if (folder / "requirements.json").exists() and previous is None:
             raise VerificationError("requirements manifest is malformed")
-        if previous and previous.get("requirements") == required and previous.get("manual_criteria") == criteria:
+        if (previous and previous.get("requirements") == required and previous.get("manual_criteria") == criteria
+                and _post_merge_checks(root, previous.get("post_merge_checks")) == merge_checks):
             return previous
         if _check_rows(folder):
             old = _manifest(root, folder)
             current = {row["id"]: row for row in required}
             if any(current.get(row["id"]) != row for row in old["requirements"]) or not set(old["manual_criteria"]) <= set(criteria):
                 raise VerificationError("requirements cannot be removed or redefined after checks begin; only append")
+            if merge_checks != old.get("post_merge_checks", []):
+                raise VerificationError("post_merge_checks cannot change after checks begin")
         value = {"version": 1, "job_id": folder.name, "requirements": required, "manual_criteria": criteria,
+                 "post_merge_checks": merge_checks,
                  "created_at": (previous or {}).get("created_at", evidence.now()), "updated_at": evidence.now()}
         evidence.write_json(folder / "requirements.json", value)
         previous_assessment = evidence.read_json(folder / "verification.json") or {}
@@ -383,6 +415,58 @@ def _required_passes(repo, folder, manifest, snapshot_id):
     return selected
 
 
+def _changed_test_paths(folder, snapshot_id):
+    """Test paths that must be named in accept rationale; refuses missing or stale evidence."""
+    path = folder / "change-evidence.json"
+    report = evidence.read_json(path)
+    if report is None:
+        if path.exists():
+            raise VerificationError("change evidence is malformed")
+        if (folder / "change-before.json").exists():
+            raise VerificationError("change evidence is missing; capture after-change evidence before accept")
+        return []
+    stored_snap = report.get("snapshot_id", "")
+    if stored_snap and stored_snap != snapshot_id:
+        raise VerificationError(
+            "change evidence is stale: re-capture after-change evidence for the current subject snapshot")
+    observed = report.get("observed_changed_paths")
+    if not isinstance(observed, list):
+        observed = report.get("files_changed") if isinstance(report.get("files_changed"), list) else []
+    if not observed and isinstance(report.get("scoped_changed_paths"), list):
+        observed = report["scoped_changed_paths"]
+    changed_tests = evidence.test_paths_changed(observed)
+    recorded = report.get("test_paths_changed")
+    if isinstance(recorded, list) and recorded:
+        if not all(isinstance(path, str) for path in recorded):
+            raise VerificationError("change evidence test_paths_changed must be an array of paths")
+        changed_tests = sorted(set(changed_tests) | set(recorded))
+    return changed_tests
+
+
+def _run_post_merge_checks(repo, folder, checks):
+    if not checks:
+        return []
+    results = []
+    for requirement in checks:
+        argv, directory = requirement["argv"], requirement["cwd"]
+        stdout_path = folder / "checks" / f".post-merge-{requirement['id']}.stdout.log"
+        stderr_path = folder / "checks" / f".post-merge-{requirement['id']}.stderr.log"
+        stdout_path.parent.mkdir(exist_ok=True)
+        started = evidence.now()
+        with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
+            process = subprocess.run(argv, cwd=repo / directory if directory else repo, shell=False,
+                                     stdout=stdout, stderr=stderr)
+        exit_code = process.returncode
+        row = {"check_id": requirement["id"], "argv": argv, "cwd": directory, "exit_code": exit_code,
+               "status": "passed" if exit_code == 0 else "failed", "started_at": started, "ended_at": evidence.now()}
+        results.append(row)
+        if exit_code != 0:
+            raise VerificationError(
+                f"post_merge_check_failed: {requirement['id']} exited {exit_code} "
+                f"(argv={json.dumps(argv)}, cwd={json.dumps(directory)})")
+    return results
+
+
 def record_criterion(repo, job_dir, criterion_id, contract_fingerprint, snapshot_id,
                      result, rationale, evidence_refs, *, reservation_id="", attempt_id="",
                      owner_token="", owner_session=""):
@@ -461,10 +545,7 @@ def accept(repo, job_dir, decision, snapshot_id, check_ids=None, rationale="", n
             problem = _execution_problem(meta)
             if problem:
                 raise VerificationError(problem + ": execution cannot be verified")
-            report = evidence.read_json(folder / "change-evidence.json") or {}
-            changed_tests = report.get("test_paths_changed") or []
-            if changed_tests and not all(isinstance(path, str) for path in changed_tests):
-                raise VerificationError("change evidence test_paths_changed must be an array of paths")
+            changed_tests = _changed_test_paths(folder, snapshot_id)
             missing_tests = [path for path in changed_tests if path not in rationale]
             if missing_tests:
                 listed = ", ".join(missing_tests)
@@ -499,6 +580,9 @@ def accept(repo, job_dir, decision, snapshot_id, check_ids=None, rationale="", n
             except worktrees.WorktreeError as error:
                 raise VerificationError(f"merge_gate: {error}") from error
             values.update(merge_commit=merged.get("merge_commit", ""), merged_paths=merged.get("changed", []))
+            post_merge = manifest.get("post_merge_checks") or []
+            if post_merge:
+                values["post_merge_checks"] = _run_post_merge_checks(root, folder, post_merge)
         values.update(accepted_at=evidence.now() if decision == "accept" else "",
                       parent_identity={"pid": os.getpid(), "cli": os.environ.get("RIG_PARENT", ""),
                                        "thread": owner_session or reservation.get("owner", {}).get("session_id", "")})
@@ -663,7 +747,8 @@ def main():
             manifest = evidence.read_json(args.file)
             if manifest is None:
                 raise VerificationError("manifest file is malformed")
-            result = record_requirements(args.repo, folder, manifest.get("requirements", []), manifest.get("manual_criteria", []), **ownership)
+            result = record_requirements(args.repo, folder, manifest.get("requirements", []), manifest.get("manual_criteria", []),
+                                         post_merge_checks=manifest.get("post_merge_checks"), **ownership)
         elif args.command == "criterion":
             path = Path(args.file)
             if path.stat().st_size > contracts.MAX_CONTRACT_BYTES:
