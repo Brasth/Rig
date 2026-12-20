@@ -216,6 +216,10 @@ class ContentEvidence(unittest.TestCase):
             "spec/models/user_spec.rb": True,
             "test_foo.py": True,
             "pkg/util_test.go": True,
+            "tests/conftest.py": True,
+            "pytest.ini": True,
+            "jest.config.ts": True,
+            "vitest.config.mjs": True,
             "scripts/change_evidence.py": False,
             "src/testing/helpers.py": False,
         }
@@ -243,6 +247,27 @@ class ContentEvidence(unittest.TestCase):
         report = evidence.finish(self.repo, self.job)
         self.assertEqual(report["scoped_changed_paths"], [])
         self.assertEqual(report.get("test_paths_changed"), [])
+
+    def test_finish_records_out_of_scope_test_config_edits(self):
+        conftest = self.repo / "tests" / "conftest.py"
+        conftest.parent.mkdir(parents=True)
+        conftest.write_text("import pytest\n")
+        self.git("add", "tests/conftest.py")
+        self.git("commit", "-qm", "add conftest")
+        job = self.repo / ".rig" / "jobs" / "out-of-scope-test"
+        job.mkdir(parents=True)
+        (job / "meta.json").write_text(json.dumps({"job_id": job.name, "files": ["src/app.py"],
+                                                   "ownership_established": True}))
+        src = self.repo / "src"
+        src.mkdir()
+        (src / "app.py").write_text("def app():\n    return 1\n")
+        self.git("add", "src/app.py")
+        self.git("commit", "-qm", "add app")
+        evidence.begin(self.repo, job, ["src/app.py"])
+        conftest.write_text("import pytest\n\npytest_plugins = []\n")
+        report = evidence.finish(self.repo, job)
+        self.assertEqual(report["scoped_changed_paths"], [])
+        self.assertEqual(report["test_paths_changed"], ["tests/conftest.py"])
 
 
 if __name__ == "__main__":

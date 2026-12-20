@@ -24,14 +24,51 @@ PREAMBLE = (
 )
 
 
+HARD_CONSTRAINTS_HEADER = "Hard constraints:"
+
+
 def has_preamble(text: str) -> bool:
     return MARKER in str(text or "")
 
 
-def with_preamble(text: str) -> str:
-    """Prefix the canonical preamble once; never edits the supplied body."""
+def has_hard_constraints_block(text: str) -> bool:
+    return HARD_CONSTRAINTS_HEADER in str(text or "")
+
+
+def _normalize_constraints(constraints) -> list[str]:
+    if not constraints:
+        return []
+    if not isinstance(constraints, (list, tuple)):
+        return []
+    return list(dict.fromkeys(item.strip() for item in constraints
+                              if isinstance(item, str) and item.strip()))
+
+
+def _hard_constraints_block(constraints) -> str:
+    lines = _normalize_constraints(constraints)
+    if not lines:
+        return ""
+    return HARD_CONSTRAINTS_HEADER + "\n" + "\n".join(f"- {line}" for line in lines)
+
+
+def with_preamble(text: str, constraints=None) -> str:
+    """Prefix the canonical preamble once; never edits the supplied body.
+
+    When ``constraints`` is a nonempty list, stamp a deterministic ``Hard constraints:``
+    block immediately after ``PREAMBLE``. An existing block is never duplicated.
+    """
     body = str(text or "")
-    return body if has_preamble(body) else PREAMBLE + "\n\n" + body
+    if has_preamble(body):
+        result = body
+    else:
+        result = PREAMBLE + "\n\n" + body
+    block = _hard_constraints_block(constraints)
+    if not block or has_hard_constraints_block(result):
+        return result
+    if result.startswith(PREAMBLE):
+        suffix = result[len(PREAMBLE) :].lstrip("\n")
+        return PREAMBLE + "\n\n" + block + ("\n\n" + suffix if suffix else "")
+    return block + "\n\n" + result
 
 
 def main(argv=None) -> int:

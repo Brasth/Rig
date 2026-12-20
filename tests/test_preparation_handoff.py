@@ -86,6 +86,13 @@ class Handoff(unittest.TestCase):
         self.assertIn("- No design decision is required.", brief)
         self.assertNotIn("Unknowns", handoff.render(missing))
 
+    def test_prepared_brief_stamps_hard_constraints_after_preamble(self):
+        draft = inputs.normalize(self.repo, {**BASE, "constraints": ["No network", "Keep APIs stable"]})
+        brief = handoff.render(draft)
+        self.assertIn(worker_brief.HARD_CONSTRAINTS_HEADER, brief)
+        self.assertLess(brief.index(worker_brief.HARD_CONSTRAINTS_HEADER), brief.index("## Goal"))
+        self.assertIn("- No network", brief)
+
     def test_readable_brief_sections_and_exact_argv(self):
         brief = prep.prepare(self.repo, FULL)["brief"]
         self.assertTrue(brief.startswith(worker_brief.PREAMBLE))

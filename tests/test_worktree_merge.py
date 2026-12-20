@@ -175,6 +175,31 @@ class Gate(unittest.TestCase):
         folder.mkdir(parents=True)
         self.assertEqual(worktree_merge.gate(self.repo, folder), {"applies": False, "ok": True})
 
+    def test_post_merge_check_runs_on_merged_base_and_blocks_acceptance(self):
+        script = (
+            "import pathlib, sys\n"
+            "path = pathlib.Path(sys.argv[1])\n"
+            "sys.exit(0 if 'ONE' in path.read_text() else 1)\n"
+        )
+        ok_check = [sys.executable, "-c", script, str(self.repo / "a.txt")]
+        fail_check = [sys.executable, "-c", "import sys; sys.exit(1)"]
+        self.start("w1", edit={"a.txt": self.lines(l1="ONE")})
+        folder, auth, meta = self.jobs["w1"]
+        verification.record_requirements(
+            self.repo, folder, [], ["Reviewed"], post_merge_checks=[{"id": "merged", "argv": ok_check}], **auth)
+        snap = evidence.snapshot(worktrees.work_root(self.repo, folder), meta["files"])["snapshot_id"]
+        accepted = verification.accept(self.repo, folder, "accept", snap, rationale="Criteria satisfied.", **auth)
+        self.assertEqual(accepted["post_merge_checks"][0]["status"], "passed")
+
+        self.start("w2", edit={"a.txt": self.lines(l2="TWO")})
+        folder, auth, meta = self.jobs["w2"]
+        verification.record_requirements(
+            self.repo, folder, [], ["Reviewed"],
+            post_merge_checks=[{"id": "merged", "argv": fail_check, "cwd": "."}], **auth)
+        snap = evidence.snapshot(worktrees.work_root(self.repo, folder), meta["files"])["snapshot_id"]
+        with self.assertRaisesRegex(verification.VerificationError, "post_merge_check_failed"):
+            verification.accept(self.repo, folder, "accept", snap, rationale="Criteria satisfied.", **auth)
+
 
 if __name__ == "__main__":
     unittest.main()

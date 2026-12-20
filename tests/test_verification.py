@@ -275,6 +275,40 @@ class ParentVerification(unittest.TestCase):
         self.write_test_change_evidence([])
         self.assertEqual(self.accept()["state"], "verified")
 
+    def test_accept_refuses_stale_change_evidence(self):
+        self.requirements()
+        self.check("tests", self.command())
+        (self.job / "change-evidence.json").write_text(json.dumps({
+            "version": 1,
+            "snapshot_id": "0" * 64,
+            "test_paths_changed": [],
+            "observed_changed_paths": ["tests/test_stale.py"],
+        }))
+        with self.assertRaisesRegex(verification.VerificationError, "stale"):
+            self.accept()
+
+    def test_accept_refuses_missing_change_evidence_when_before_exists(self):
+        self.requirements()
+        self.check("tests", self.command())
+        evidence.begin(self.repo, self.job, self.meta["files"])
+        with self.assertRaisesRegex(verification.VerificationError, "missing"):
+            self.accept()
+
+    def test_accept_derives_test_paths_from_observed_changes_when_field_differs(self):
+        self.requirements()
+        self.check("tests", self.command())
+        snap = self.snapshot_id()
+        (self.job / "change-evidence.json").write_text(json.dumps({
+            "version": 1,
+            "snapshot_id": snap,
+            "test_paths_changed": [],
+            "observed_changed_paths": ["tests/test_hidden.py"],
+        }))
+        with self.assertRaisesRegex(verification.VerificationError, "test_files_changed"):
+            self.accept(rationale="Criteria satisfied without naming tests.")
+        rationale = "Reviewed tests/test_hidden.py: assertions unchanged. Criteria satisfied."
+        self.assertEqual(self.accept(rationale=rationale)["state"], "verified")
+
     def test_legacy_dry_run_and_failed_execution_never_verify(self):
         self.requirements([], ["Manual criterion"])
         for mode, status in ((None, "ok"), ("dry_run", "ok"), ("live", "fail"),
